@@ -404,3 +404,9 @@ GitHub: [https://github.com/yeabsira-mihret](https://github.com/yeabsira-mihret)
 <p align="center">
 Built for learning, research, and the future of reverse engineering.
 </p>
+
+![Build](https://github.com/yeabsira-mihret/REX/actions/workflows/build.yml/badge.svg)
+
+![License](https://img.shields.io/badge/license-Apache%202.0-blue)
+
+![Language](https://img.shields.io/badge/C-C11-blue)
