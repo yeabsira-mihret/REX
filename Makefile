@@ -1,0 +1,46 @@
+CC = gcc
+CFLAGS = -O2 -std=c11 -Wall -Wextra -I./include
+LIBS = -lcrypto -lm
+TARGET = rex_core
+
+SRC = src/main.c \
+      src/file.c \
+      src/hash.c \
+      src/entropy.c \
+      src/strings.c \
+      src/detect.c \
+      src/elf.c \
+      src/pe.c \
+      src/xor.c \
+      src/json.c
+
+# Enable optional features
+# make CAPSTONE=1 YARA=1
+ifdef CAPSTONE
+CFLAGS += -DWITH_CAPSTONE
+LIBS += -lcapstone
+endif
+
+ifdef YARA
+CFLAGS += -DWITH_YARA
+LIBS += -lyara
+endif
+
+.PHONY: all clean
+
+all: $(TARGET)
+
+$(TARGET): $(SRC:.c=.o)
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -f src/*.o $(TARGET)
+
+install:
+	cp $(TARGET) /usr/local/bin/
+
+# For development
+rebuild: clean all
