@@ -5,12 +5,6 @@
  * This is NOT cryptographic identification; it produces probabilistic signals.
  */
 
-typedef struct {
-    char type[64];
-    double confidence; /* 0..1 */
-    char signals[8][128];
-    size_t signal_count;
-} ObfResult;
 
 static void add_signal(ObfResult *r, const char *s) {
     if (r->signal_count >= 8) return;

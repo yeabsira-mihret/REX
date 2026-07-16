@@ -12,7 +12,8 @@
 #include <openssl/sha.h>
 #include <inttypes.h>
 #include <sys/stat.h>
-
+#include <elf.h>
+#include "pe.h"
 #ifdef WITH_CAPSTONE
 #include <capstone/capstone.h>
 #endif
