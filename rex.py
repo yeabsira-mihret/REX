@@ -22,20 +22,16 @@ try:
 except Exception:
     YARA_PY_PRESENT = False
 
-# Updated for new structure
 REX_CORE_BIN = "./rex_core"
 
 # ====================== HELPERS ======================
 def find_rex_core():
-    """Return path to rex_core binary"""
     env = os.environ.get("REX_CORE_PATH")
     if env and os.path.isfile(env) and os.access(env, os.X_OK):
         return env
-    
     here = os.path.join(os.getcwd(), "rex_core")
     if os.path.isfile(here) and os.access(here, os.X_OK):
         return here
-    
     which = shutil.which("rex_core")
     if which:
         return which
@@ -111,9 +107,9 @@ def start_gui():
 
     app = tk.Tk()
     app.title("REX — Reverse Engineering Explorer")
-    app.geometry("1000x700")
+    app.geometry("1100x750")
 
-    top = ttk.Frame(app, padding=6)
+    top = ttk.Frame(app, padding=8)
     top.pack(side="top", fill="x")
 
     file_var = tk.StringVar()
@@ -122,18 +118,21 @@ def start_gui():
 
     def browse_file():
         p = filedialog.askopenfilename(title="Choose binary to analyze")
-        if p: file_var.set(p)
+        if p:
+            file_var.set(p)
 
     def browse_yara():
         p = filedialog.askopenfilename(title="Choose YARA rules (optional)")
-        if p: yara_var.set(p)
+        if p:
+            yara_var.set(p)
 
     def save_report():
         if not hasattr(save_report, "last_json") or save_report.last_json is None:
             messagebox.showinfo("Save report", "No report available to save.")
             return
         out = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON","*.json")])
-        if not out: return
+        if not out:
+            return
         with open(out, "w") as f:
             json.dump(save_report.last_json, f, indent=2)
         messagebox.showinfo("Saved", f"Report saved to {out}")
@@ -141,7 +140,7 @@ def start_gui():
     def run_analysis():
         path = file_var.get().strip()
         if not path or not os.path.isfile(path):
-            messagebox.showerror("Error", "Please select a valid file.")
+            messagebox.showerror("Error", "Please select a valid file to analyze.")
             return
 
         status_var.set("Running rex_core...")
@@ -152,46 +151,82 @@ def start_gui():
             core_json = json.loads(raw)
         except Exception as e:
             messagebox.showerror("rex_core error", str(e))
-            status_var.set("Error")
+            status_var.set("Error running rex_core")
             return
 
         yara_text = None
         if yara_var.get().strip():
+            rules_path = yara_var.get().strip()
             status_var.set("Running YARA...")
             app.update_idletasks()
             if YARA_PY_PRESENT:
-                yara_text = run_yara_python(yara_var.get().strip(), path)
+                yara_text = run_yara_python(rules_path, path)
             else:
-                yara_text = run_yara_cli(yara_var.get().strip(), path)
+                yara_text = run_yara_cli(rules_path, path)
+            if yara_text is None:
+                yara_text = "(yara not available)"
 
         merged = merge_json(core_json, yara_text)
         save_report.last_json = merged
 
-        # Populate Treeview (same as your original)
+        # Populate Treeview
         tree.delete(*tree.get_children())
+
+        # Metadata
         tree.insert("", "end", "meta", text="Metadata")
-        for k in ("File","Size","SHA256","Type","TypeDetail","Entropy"):
-            v = merged.get(k)
+        meta = merged
+        for k in ("File", "Size", "SHA256", "Type", "TypeDetail", "Entropy"):
+            v = meta.get(k)
             tree.insert("meta", "end", text=f"{k}: {v}")
 
-        # ... (rest of your GUI population code remains the same)
-        # I kept it short here for brevity. Paste your full GUI tree population if needed.
+        # Strings
+        si = tree.insert("", "end", "strings", 
+                        text=f"Strings (ASCII: {len(merged.get('AsciiStrings',[]))}, UTF16: {len(merged.get('Utf16Strings',[]))})")
+        for s in merged.get("AsciiStrings", [])[:200]:
+            tree.insert(si, "end", text=s)
 
+        # XOR Candidates
+        xc = tree.insert("", "end", "xor", text="XOR Candidates")
+        for c in merged.get("XorCandidates", []):
+            tree.insert(xc, "end", text=f"key=0x{c['key']:02x} score={c['score']} offset={c['offset']} preview={c['preview']}")
+
+        # ELF Sections
+        es = tree.insert("", "end", "elf", text=f"ELF Sections ({len(merged.get('ElfSections',[]))})")
+        for s in merged.get("ElfSections", []):
+            tree.insert(es, "end", text=f"{s.get('name')} | size={s.get('size')} | offset={s.get('offset')}")
+
+        # PE Sections
+        ps = tree.insert("", "end", "pe", text=f"PE Sections ({len(merged.get('PeSections',[]))})")
+        for s in merged.get("PeSections", []):
+            tree.insert(ps, "end", text=f"{s.get('name')} | raw_size={s.get('raw_size')} | ptr={s.get('raw_ptr')}")
+
+        # YARA
+        if merged.get("yara"):
+            yy = tree.insert("", "end", "yara", text="YARA Results")
+            y_text = merged["yara"]
+            if isinstance(y_text, str):
+                for ln in y_text.splitlines()[:200]:
+                    tree.insert(yy, "end", text=ln)
+            else:
+                tree.insert(yy, "end", text=json.dumps(y_text)[:500])
+
+        # Raw JSON
         raw_text.delete("1.0", tk.END)
         raw_text.insert(tk.END, json.dumps(merged, indent=2))
-        status_var.set(f"Done: {os.path.basename(path)}")
 
-    # Buttons
-    ttk.Button(top, text="Browse file...", command=browse_file).pack(side="left")
-    ttk.Entry(top, textvariable=file_var, width=60).pack(side="left", padx=6)
-    ttk.Button(top, text="Import YARA...", command=browse_yara).pack(side="left", padx=6)
-    ttk.Entry(top, textvariable=yara_var, width=30).pack(side="left")
-    ttk.Button(top, text="Run Analysis", command=run_analysis).pack(side="left", padx=6)
-    ttk.Button(top, text="Save Report", command=save_report).pack(side="left", padx=6)
+        status_var.set(f"Done: {os.path.basename(path)} at {datetime.now().strftime('%H:%M:%S')}")
 
-    # Paned window with Tree + Raw JSON
+    # Controls
+    ttk.Button(top, text="Browse file...", command=browse_file).pack(side="left", padx=4)
+    ttk.Entry(top, textvariable=file_var, width=65).pack(side="left", padx=4)
+    ttk.Button(top, text="YARA Rules...", command=browse_yara).pack(side="left", padx=4)
+    ttk.Entry(top, textvariable=yara_var, width=35).pack(side="left", padx=4)
+    ttk.Button(top, text="Run Analysis", command=run_analysis).pack(side="left", padx=8)
+    ttk.Button(top, text="Save Report", command=save_report).pack(side="left", padx=4)
+
+    # Center area
     center = ttk.Panedwindow(app, orient="horizontal")
-    center.pack(fill="both", expand=True, padx=6, pady=6)
+    center.pack(fill="both", expand=True, padx=8, pady=8)
 
     left_frame = ttk.Frame(center)
     tree = ttk.Treeview(left_frame)
@@ -199,17 +234,68 @@ def start_gui():
     center.add(left_frame, weight=1)
 
     right_frame = ttk.Frame(center)
-    raw_text = tk.Text(right_frame, wrap="none")
+    raw_text = tk.Text(right_frame, wrap="none", font=("Consolas", 10))
     raw_text.pack(fill="both", expand=True)
     center.add(right_frame, weight=2)
 
-    # Status bar
+    # Bottom status
     bottom = ttk.Frame(app)
-    bottom.pack(side="bottom", fill="x", pady=4)
-    ttk.Label(bottom, textvariable=status_var).pack(side="left")
-    ttk.Button(bottom, text="Close", command=app.destroy).pack(side="right")
+    bottom.pack(side="bottom", fill="x", pady=6)
+    ttk.Label(bottom, textvariable=status_var).pack(side="left", padx=8)
+    ttk.Button(bottom, text="Close", command=app.destroy).pack(side="right", padx=8)
 
     app.mainloop()
+
+
+# ====================== CLI ======================
+def cli_main(argv):
+    ap = argparse.ArgumentParser(prog="rex.py")
+    ap.add_argument("binary", nargs="?", help="binary to analyze")
+    ap.add_argument("--json", action="store_true", help="print JSON to stdout")
+    ap.add_argument("--yara", help="yara rules file")
+    ap.add_argument("-o", "--out", help="write report to JSON file")
+    ap.add_argument("--gui", action="store_true", help="start GUI")
+    args = ap.parse_args(argv)
+
+    if args.gui:
+        if not TK_AVAILABLE:
+            print("Tkinter not available. Install python3-tk")
+            return 2
+        start_gui()
+        return 0
+
+    if not args.binary:
+        ap.print_usage()
+        print("Error: missing binary")
+        return 2
+
+    try:
+        core_out = run_rex_core(args.binary, json_out=True)
+        core_json = json.loads(core_out)
+    except Exception as e:
+        print("Error running rex_core:", e, file=sys.stderr)
+        return 3
+
+    yara_result = None
+    if args.yara:
+        if YARA_PY_PRESENT:
+            yara_result = run_yara_python(args.yara, args.binary)
+        else:
+            yara_result = run_yara_cli(args.yara, args.binary)
+
+    merged = merge_json(core_json, yara_result)
+
+    if args.out:
+        with open(args.out, "w") as f:
+            json.dump(merged, f, indent=2)
+        print(f"[+] Report saved to {args.out}")
+
+    if args.json and not args.out:
+        print(json.dumps(merged, indent=2))
+    elif not args.json:
+        print_pretty_summary(merged)
+
+    return 0
 
 
 # ====================== ENTRY POINT ======================
@@ -219,6 +305,6 @@ if __name__ == "__main__":
             start_gui()
             sys.exit(0)
         else:
-            print("No arguments. Use: python3 rex.py <binary> [--json] or --gui")
+            print("No arguments provided. Use --gui or provide a binary.")
             sys.exit(2)
     sys.exit(cli_main(sys.argv[1:]))
