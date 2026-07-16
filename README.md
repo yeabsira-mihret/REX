@@ -1,5 +1,3 @@
-
-
 # REX - Reverse Engineering Explorer
 
 <p align="center">
@@ -31,21 +29,27 @@ The goal of REX is to help analysts spend less time collecting basic information
 
 ---
 
-## Why REX?
+## What’s new (vNext)
 
-Modern reverse engineering workflows often require multiple tools to perform simple analysis tasks.
+- **Obfuscation / encryption heuristics (probabilistic)**
+  - Adds report fields: `ObfuscationType`, `ObfuscationConfidence`, `ObfuscationSignals`.
+  - Useful for triage: identifies patterns consistent with packing/encoding and simple XOR-like behavior.
+  - Not a cryptographic identification engine.
 
-An analyst may need:
+- **Richer JSON output compatible with the GUI**
+  - Ensures fields required by `rex.py` are present for visualization.
 
-- Hash calculation tools
-- String extraction tools
-- PE analyzers
-- ELF analyzers
-- Entropy calculators
-- YARA scanners
-- Custom scripts
+---
 
-REX combines these capabilities into a single lightweight workflow.
+## Disclaimer & Responsible Use (Legal)
+
+REX is intended for **authorized** and **lawful** security research and education.
+
+- **Static analysis only**: results are heuristics and may be inaccurate.
+- **No malware distribution**: REX does not include or distribute malware samples.
+- Analyze binaries only in an **isolated environment** (VM/sandbox/offline lab).
+
+This project is licensed under the **Apache License 2.0**.
 
 ---
 
@@ -57,7 +61,7 @@ REX provides:
 
 - SHA-256 hash calculation
 - File size detection
-- File type identification
+- File type identification (basic magic-byte heuristics)
 
 Supported formats:
 
@@ -67,8 +71,6 @@ Supported formats:
 - PDF
 - Scripts
 
----
-
 ### String Analysis
 
 REX extracts:
@@ -76,30 +78,20 @@ REX extracts:
 - ASCII strings
 - UTF-16LE strings
 
-It also attempts to identify:
-
-- IP addresses
-- URLs
-- File paths
-- Possible API names
-
----
+It also attempts to surface likely indicators inside extracted data (best-effort heuristics).
 
 ### Entropy Analysis
 
 Entropy analysis helps identify:
 
 - Packed binaries
-- Encrypted sections
-- Obfuscated data
+- Encrypted/obfuscated sections
+- Encoded payload characteristics
 
 Features:
 
 - Full file entropy calculation
 - Sliding-window entropy analysis
-- High entropy region detection
-
----
 
 ### Binary Structure Parsing
 
@@ -108,9 +100,7 @@ Features:
 Current analysis:
 
 - ELF header validation
-- Section extraction
-- Section size information
-- Section offsets
+- Section extraction (name/size/offset)
 
 #### PE Support
 
@@ -118,10 +108,7 @@ Current analysis:
 
 - DOS header validation
 - PE signature detection
-- Section extraction
-- Raw section information
-
----
+- Section extraction (name/raw size/raw pointers)
 
 ### YARA Integration
 
@@ -133,23 +120,17 @@ Example:
 python3 rex.py malware.exe --yara rules/example.yar
 ```
 
----
+### XOR / Simple Encoding Hints
 
-### XOR Detection
-
-REX includes basic single-byte XOR analysis to identify possible:
-
-- Encoded strings
-- Hidden configuration data
-- Simple obfuscation techniques
+REX includes basic single-byte XOR analysis to suggest candidate keys and offsets.
 
 ---
 
-## Output Formats
+## JSON Output
 
 REX supports machine-readable JSON reports.
 
-Example:
+Example (schema highlights):
 
 ```json
 {
@@ -157,7 +138,23 @@ Example:
   "SHA256": "...",
   "Type": "PE",
   "Entropy": 6.8,
-  "Strings": []
+  "AsciiStrings": ["..."],
+  "Utf16Strings": ["..."],
+  "XorCandidates": [
+    {"key": 42, "score": 1234, "offset": 9876, "preview": "..."}
+  ],
+  "ElfSections": [
+    {"name": ".text", "size": 123, "offset": 456}
+  ],
+  "PeSections": [
+    {"name": ".text", "raw_size": 123, "raw_ptr": 456}
+  ],
+  "ObfuscationType": "Packed/Encrypted + Simple XOR-like",
+  "ObfuscationConfidence": 0.63,
+  "ObfuscationSignals": [
+    "High overall entropy (packed/encrypted likely)",
+    "Single-byte XOR candidates found"
+  ]
 }
 ```
 
@@ -182,6 +179,7 @@ REX/
 │   ├── pe.c
 │   ├── elf.c
 │   ├── xor.c
+│   ├── obfuscation.c
 │   └── json.c
 ├── include/
 │   └── rex.h
@@ -273,15 +271,12 @@ Suspicious Binary
 REX Analysis Engine
         |
         +---- File Identification
-        |
         +---- Hash Calculation
-        |
         +---- String Extraction
-        |
         +---- Entropy Analysis
-        |
         +---- PE/ELF Parsing
-        |
+        +---- XOR / Encoding Hints
+        +---- Obfuscation Heuristics
         +---- YARA Detection
         |
         v
@@ -346,41 +341,6 @@ If you discover a security issue, please read `SECURITY.md` for responsible disc
 
 ---
 
-## Safety Notice
-
-REX is designed for:
-
-- Security research
-- Malware analysis
-- Education
-- Authorized investigations
-
-Do not analyze files that you do not have permission to inspect.
-
-Always analyze suspicious binaries inside an isolated environment such as:
-
-- Virtual machines
-- Sandboxes
-- Dedicated analysis systems
-
-REX performs static analysis and does not guarantee malware detection.
-
----
-
-## Legal Disclaimer
-
-REX is provided **"AS IS"** without warranty.
-
-The developers and contributors are not responsible for misuse of this software.
-
-Users are responsible for:
-
-- Following applicable laws
-- Obtaining proper authorization
-- Using safe analysis environments
-
----
-
 ## License
 
 REX is licensed under the Apache License 2.0.
@@ -410,3 +370,4 @@ Built for learning, research, and the future of reverse engineering.
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 
 ![Language](https://img.shields.io/badge/C-C11-blue)
+

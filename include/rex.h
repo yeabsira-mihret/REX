@@ -55,7 +55,23 @@ size_t parse_pe_sections(const unsigned char *data, size_t size, PeSection **out
 
 XorCand *xor_detect_top(const unsigned char *data, size_t size, size_t *out_count);
 
+/* Obfuscation / encryption type heuristic detection (probabilistic) */
+typedef struct {
+    char type[64];
+    double confidence; /* 0..1 */
+    char signals[8][128];
+    size_t signal_count;
+} ObfResult;
+
+ObfResult detect_obfuscation(const unsigned char *data, size_t size,
+                             const char *ftype,
+                             double entropy_file,
+                             size_t ascii_count,
+                             size_t utf16_count,
+                             size_t xor_count);
+
 void json_escape_and_print(const char *s);
+
 
 #ifdef WITH_CAPSTONE
 int try_disasm_entry(const unsigned char *data, size_t size, char *outbuf, size_t outlen);

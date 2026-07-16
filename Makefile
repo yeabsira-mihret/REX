@@ -12,7 +12,9 @@ SRC = src/main.c \
       src/elf.c \
       src/pe.c \
       src/xor.c \
+      src/obfuscation.c \
       src/json.c
+
 
 # Enable optional features
 # make CAPSTONE=1 YARA=1

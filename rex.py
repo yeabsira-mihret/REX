@@ -179,6 +179,16 @@ def start_gui():
             v = meta.get(k)
             tree.insert("meta", "end", text=f"{k}: {v}")
 
+        # Obfuscation Signals (probabilistic)
+        obf_type = merged.get("ObfuscationType")
+        obf_conf = merged.get("ObfuscationConfidence")
+        obf_signals = merged.get("ObfuscationSignals", [])
+        ob = tree.insert("", "end", "obf", text="Obfuscation Signals")
+        tree.insert(ob, "end", text=f"Type: {obf_type}")
+        tree.insert(ob, "end", text=f"Confidence: {obf_conf}")
+        for s in obf_signals[:50]:
+            tree.insert(ob, "end", text=f"- {s}")
+
         # Strings
         si = tree.insert("", "end", "strings", 
                         text=f"Strings (ASCII: {len(merged.get('AsciiStrings',[]))}, UTF16: {len(merged.get('Utf16Strings',[]))})")
@@ -199,6 +209,7 @@ def start_gui():
         ps = tree.insert("", "end", "pe", text=f"PE Sections ({len(merged.get('PeSections',[]))})")
         for s in merged.get("PeSections", []):
             tree.insert(ps, "end", text=f"{s.get('name')} | raw_size={s.get('raw_size')} | ptr={s.get('raw_ptr')}")
+
 
         # YARA
         if merged.get("yara"):
