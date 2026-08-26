@@ -369,7 +369,17 @@ REX is licensed under the Apache License 2.0.
 
 Copyright © 2026 Yeabsira Mihret
 
-See `LICENSE` for details.
+See [`LICENSE`](LICENSE) for details. Source files carry
+`SPDX-License-Identifier: Apache-2.0` headers.
+
+### Third-party components
+
+Built binaries link against **OpenSSL** (`libcrypto`, required) and may also
+link optional **YARA** and **Capstone** libraries depending on build flags.
+Their licenses (Apache-2.0 / BSD-3-Clause / OpenSSL-SSLeay dual) govern those
+components and require attribution when redistributing — attributions live in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). Keep that file together
+with `LICENSE` in any redistribution of REX or derivative works.
 
 ---
 

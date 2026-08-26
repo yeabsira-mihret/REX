@@ -1,4 +1,11 @@
 /*
+ * REX - Reverse Engineering Explorer
+ * Copyright 2026 Yeabsira Mihret
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+
+/*
  * src/disasm.c
  *
  * Capstone-backed disassembly of the entry region (first bytes of the file),

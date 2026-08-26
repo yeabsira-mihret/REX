@@ -1,3 +1,9 @@
+/*
+ * REX - Reverse Engineering Explorer
+ * Copyright 2026 Yeabsira Mihret
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #include "rex.h"
 
 unsigned char *read_file(const char *path, size_t *out_size) {

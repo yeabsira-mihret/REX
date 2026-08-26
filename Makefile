@@ -1,3 +1,8 @@
+# REX - Reverse Engineering Explorer
+# Copyright 2026 Yeabsira Mihret
+# SPDX-License-Identifier: Apache-2.0
+
+
 CC = gcc
 CFLAGS = -O2 -std=c11 -Wall -Wextra -I./include
 LIBS = -lcrypto -lm

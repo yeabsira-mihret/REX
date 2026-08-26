@@ -1,3 +1,10 @@
+/*
+ * REX - Reverse Engineering Explorer
+ * Copyright 2026 Yeabsira Mihret
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+
 #ifndef PE_H
 #define PE_H
 

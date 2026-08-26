@@ -1,3 +1,10 @@
+/*
+ * REX - Reverse Engineering Explorer
+ * Copyright 2026 Yeabsira Mihret
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+
 #include "rex.h"
 
 static int printable_score(const unsigned char *buf, size_t len) {

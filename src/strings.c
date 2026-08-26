@@ -1,3 +1,9 @@
+/*
+ * REX - Reverse Engineering Explorer
+ * Copyright 2026 Yeabsira Mihret
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #include "rex.h"
 
 char **extract_ascii(const unsigned char *data, size_t size, size_t *out_count) {

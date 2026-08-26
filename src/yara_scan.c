@@ -1,4 +1,11 @@
 /*
+ * REX - Reverse Engineering Explorer
+ * Copyright 2026 Yeabsira Mihret
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+
+/*
  * src/yara_scan.c
  *
  * Native YARA scanning support for rex_core.

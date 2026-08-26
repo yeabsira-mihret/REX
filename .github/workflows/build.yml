@@ -1,3 +1,8 @@
+# REX - Reverse Engineering Explorer CI
+# Copyright 2026 Yeabsira Mihret
+# SPDX-License-Identifier: Apache-2.0
+
+
 name: Build REX
 
 on:

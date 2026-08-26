@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+
+# REX - Reverse Engineering Explorer
+# Copyright 2026 Yeabsira Mihret
+# SPDX-License-Identifier: Apache-2.0
+
 """
 make_samples.py - synthetic sample generator for the REX test suite.
 
