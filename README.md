@@ -39,6 +39,17 @@ The goal of REX is to help analysts spend less time collecting basic information
 - **Richer JSON output compatible with the GUI**
   - Ensures fields required by `rex.py` are present for visualization.
 
+- **Indicator surfacing**
+  - Extracted strings are classified into URL / IPv4 / filesystem-path / API-like hits.
+  - Emitted as the report field `Indicators`.
+
+- **Optional native YARA scanning** (`make YARA=1`)
+  - `--yara rules.yar` now scans the in-memory image via libyara and reports matched rule IDs.
+  - Without that build flag, the Python layer (`yara-python` or the `yara` CLI) still covers it.
+
+- **Optional Capstone disassembly** (`make CAPSTONE=1`)
+  - Entry-region instructions rendered in human output and the `Disassembly` JSON field.
+
 ---
 
 ## Disclaimer & Responsible Use (Legal)
@@ -138,23 +149,15 @@ Example (schema highlights):
   "SHA256": "...",
   "Type": "PE",
   "Entropy": 6.8,
+  "Indicators": ["[url] http://c2.example.com/p", "[ipv4] 192.168.13.37"],
   "AsciiStrings": ["..."],
   "Utf16Strings": ["..."],
-  "XorCandidates": [
-    {"key": 42, "score": 1234, "offset": 9876, "preview": "..."}
-  ],
-  "ElfSections": [
-    {"name": ".text", "size": 123, "offset": 456}
-  ],
-  "PeSections": [
-    {"name": ".text", "raw_size": 123, "raw_ptr": 456}
-  ],
-  "ObfuscationType": "Packed/Encrypted + Simple XOR-like",
-  "ObfuscationConfidence": 0.63,
-  "ObfuscationSignals": [
-    "High overall entropy (packed/encrypted likely)",
-    "Single-byte XOR candidates found"
-  ]
+  "XorCandidates": [{"key": 55, "score": 40210, "offset": 0, "preview": "..."}],
+  "ElfSections": [],
+  "PeSections": [{"name": ".text", "raw_size": 64, "raw_ptr": 148}],
+  "ObfuscationType": "...",
+  "ObfuscationConfidence": 0.85,
+  "ObfuscationSignals": ["..."]
 }
 ```
 
@@ -180,12 +183,16 @@ REX/
 │   ├── elf.c
 │   ├── xor.c
 │   ├── obfuscation.c
-│   └── json.c
+│   ├── json.c
+│   ├── yara_scan.c     # native YARA scanning (WITH_YARA builds)
+│   └── disasm.c        # Capstone entry-region disassembly (WITH_CAPSTONE)
 ├── include/
 │   └── rex.h
 ├── rules/
 │   └── example.yar
 ├── tests/
+│   ├── make_samples.py # deterministic synthetic sample generator
+│   └── run_tests.py    # regression/smoke harness (`make test`)
 ├── docs/
 ├── rex.py
 ├── Makefile
@@ -234,6 +241,21 @@ Run:
 
 ```bash
 ./rex_core sample.bin
+```
+
+### Tests
+
+Generate a synthetic corpus (no real malware) and validate the engine:
+
+```bash
+make test          # builds rex_core, then runs python3 tests/run_tests.py
+```
+
+With the optional engines enabled:
+
+```bash
+sudo apt install libyara-dev libcapstone-dev
+make clean && make CAPSTONE=1 YARA=1 && make test
 ```
 
 ---

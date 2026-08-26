@@ -29,6 +29,14 @@
 #define MAX_JSON_UTF16 100
 #define XOR_TOP 5
 
+/* Indicator-of-interest extraction */
+#define MAX_JSON_INDICATORS 100     /* cap on emitted Indicators entries   */
+#define IOC_SCAN_LIMIT 50000        /* max input strings scanned          */
+
+/* Optional disassembly */
+#define DISASM_LEN 256              /* bytes fed to Capstone              */
+#define DISASM_BUF 16384            /* rendered-text buffer size          */
+
 /* Types */
 typedef struct { size_t offset; double entropy; } EntWindow;
 typedef struct { char name[128]; uint64_t size; uint64_t offset; } ElfSection;
@@ -48,6 +56,11 @@ int looks_like_ipv4(const char *s);
 int looks_like_url(const char *s);
 int looks_like_path(const char *s);
 int looks_like_api(const char *s);
+
+/* Scan extracted strings with the heuristics above and return tagged
+ * indicators ("[url] ...", "[ipv4] ...", "[path] ...", "[api] ..."),
+ * deduplicated and capped at MAX_JSON_INDICATORS. Caller frees. */
+size_t collect_ioc_strings(char **strings, size_t count, char ***out_indicators);
 
 void detect_type(const unsigned char *data, size_t size, char *type, char *detail);
 
@@ -78,7 +91,10 @@ void json_escape_and_print(const char *s);
 int try_disasm_entry(const unsigned char *data, size_t size, char *outbuf, size_t outlen);
 #endif
 #ifdef WITH_YARA
-int run_yara_rules(const char *rules_path, const char *target, char **out_text);
+/* Runs compiled rules against an in-memory buffer.
+ * Returns 1 after a successful scan (*out_text = report text; empty when no
+ * matches) or 0 on failure (*out_text carries a "* yara: ..." message). */
+int run_yara_rules(const char *rules_path, const unsigned char *data, size_t size, char **out_text);
 #endif
 
 #endif

@@ -19,3 +19,6 @@ jobs:
 
     - name: Build
       run: make
+
+    - name: Test
+      run: python3 tests/run_tests.py

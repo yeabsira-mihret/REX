@@ -13,7 +13,9 @@ SRC = src/main.c \
       src/pe.c \
       src/xor.c \
       src/obfuscation.c \
-      src/json.c
+      src/json.c \
+      src/yara_scan.c \
+      src/disasm.c
 
 
 # Enable optional features
@@ -28,7 +30,7 @@ CFLAGS += -DWITH_YARA
 LIBS += -lyara
 endif
 
-.PHONY: all clean
+.PHONY: all clean test
 
 all: $(TARGET)
 
@@ -46,3 +48,7 @@ install:
 
 # For development
 rebuild: clean all
+
+# Run the regression/smoke test suite (requires python3)
+test: all
+	python3 tests/run_tests.py

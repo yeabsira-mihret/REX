@@ -90,6 +90,13 @@ def print_pretty_summary(j):
     print(f"SHA256: {j.get('SHA256')}")
     print(f"Type: {j.get('Type')} {j.get('TypeDetail','')}")
     print(f"Entropy: {j.get('Entropy')}")
+
+    inds = j.get("Indicators") or []
+    if inds:
+        print(f"\nIndicators ({len(inds)}):")
+        for s in inds[:15]:
+            print(f" {s}")
+
     if j.get("XorCandidates"):
         print("\nTop XOR candidates:")
         for c in j["XorCandidates"][:5]:
@@ -178,6 +185,12 @@ def start_gui():
         for k in ("File", "Size", "SHA256", "Type", "TypeDetail", "Entropy"):
             v = meta.get(k)
             tree.insert("meta", "end", text=f"{k}: {v}")
+
+        # Indicators of interest
+        ind = merged.get("Indicators", [])
+        ii = tree.insert("", "end", "ind", text=f"Indicators ({len(ind)})")
+        for s in ind[:50]:
+            tree.insert(ii, "end", text=s)
 
         # Obfuscation Signals (probabilistic)
         obf_type = merged.get("ObfuscationType")

@@ -1,25 +1,10 @@
 #include "rex.h"
 
-#ifdef WITH_CAPSTONE
-int try_disasm_entry(const unsigned char *data, size_t size, char *outbuf, size_t outlen) {
-    if (size < 4) return 0;
-    csh handle;
-    cs_err err = cs_open(CS_ARCH_X86, CS_MODE_64, &handle);
-    if (err != CS_ERR_OK) return 0;
-    cs_option(handle, CS_OPT_DETAIL, CS_OPT_OFF);
-    cs_disasm(handle, data, size > 256 ? 256 : size, 0x0, 0, NULL);
-    cs_close(&handle);
-    snprintf(outbuf, outlen, "capstone_available");
-    return 1;
-}
-#endif
-
-#ifdef WITH_YARA
-int run_yara_rules(const char *rules_path, const char *target, char **out_text) {
-    *out_text = strdup("yara-integration-not-fully-implemented-in-demo");
-    return 1;
-}
-#endif
+/*
+ * NOTE: try_disasm_entry() lives in src/disasm.c (Capstone) and
+ * run_yara_rules() lives in src/yara_scan.c (libyara). Both provide safe
+ * inactive stubs when built without their respective feature flags.
+ */
 
 int main(int argc, char **argv) {
     if (argc < 2) {
@@ -36,7 +21,12 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--yara") == 0 && i + 1 < argc) yara_rules = argv[++i];
     }
 
-    (void)yara_rules;
+#if !defined(WITH_YARA)
+    if (yara_rules)
+        fprintf(stderr,
+                "[!] rex_core built without YARA support: --yara ignored "
+                "(rebuild with: make YARA=1)\n");
+#endif
 
     size_t size;
     unsigned char *data = read_file(path, &size);
@@ -44,6 +34,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Failed to read %s\n", path);
         return 2;
     }
+
+    /* Optional native YARA scan over the in-memory buffer. */
+    char *yara_report = NULL;
+#if defined(WITH_YARA)
+    if (yara_rules)
+        run_yara_rules(yara_rules, data, size, &yara_report);
+#endif
 
     char hash[65];
     sha256_hex(data, size, hash);
@@ -63,6 +60,19 @@ int main(int argc, char **argv) {
     ElfSection *elf_secs = NULL;
     PeSection *pe_secs = NULL;
     XorCand *xors = xor_detect_top(data, size, &xor_count);
+
+    /* Tag indicators of interest among extracted ASCII strings. */
+    char **iocs = NULL;
+    size_t ioc_count = collect_ioc_strings(ascii, ascii_count, &iocs);
+
+    /* Optional Capstone disassembly of the entry region. */
+    char disbuf[DISASM_BUF];
+    disbuf[0] = '\0';
+#ifdef WITH_CAPSTONE
+    int disasm_ok = try_disasm_entry(data, size, disbuf, sizeof(disbuf));
+#else
+    int disasm_ok = 0;
+#endif
 
     elf_count = parse_elf_sections(data, size, &elf_secs);
     pe_count = parse_pe_sections(data, size, &pe_secs);
@@ -103,6 +113,15 @@ int main(int argc, char **argv) {
             json_escape_and_print(obf.signals[i]);
         }
         printf("\n  ],\n");
+
+        /* Indicators of interest */
+        printf("  \"Indicators\":[\n");
+        for (size_t i = 0; i < ioc_count; ++i) {
+            if (i) printf(",\n");
+            printf("    ");
+            json_escape_and_print(iocs[i]);
+        }
+        printf("\n  ],\n\n");
 
         /* ASCII strings */
         printf("  \"AsciiStrings\":[\n");
@@ -156,10 +175,60 @@ int main(int argc, char **argv) {
         }
         printf("\n  ]\n");
 
-        printf("}\n");
+        if (disasm_ok) {
+            printf(",\n  \"Disassembly\":");
+            json_escape_and_print(disbuf);
+        }
+        if (yara_report) {
+            const char *status =
+                strncmp(yara_report, "* ", 2) ? "scanned" : "error";
+            printf(",\n  \"Yara\":{\"Rules\":");
+            json_escape_and_print(yara_rules ? yara_rules : "");
+            printf(",\"Status\":");
+            json_escape_and_print(status);
+            printf(",\"Output\":");
+            json_escape_and_print(yara_report);
+            printf("}");
+        }
+
+        printf("\n}\n");
     } else {
         printf("File: %s\nSize: %zu\nSHA256: %s\nType: %s (%s)\nEntropy: %.6f\n",
                path, size, hash, ftype, fdetail, ent);
+
+        ObfResult obf = detect_obfuscation(data, size, ftype, ent,
+                                           ascii_count, utf16_count, xor_count);
+        printf("Obfuscation: %s (confidence %.2f)\n", obf.type, obf.confidence);
+        for (size_t i = 0; i < obf.signal_count; ++i)
+            printf("  signal: %s\n", obf.signals[i]);
+
+        printf("Strings: ascii=%zu utf16=%zu | sections: elf=%zu pe=%zu\n",
+               ascii_count, utf16_count, elf_count, pe_count);
+
+        if (ioc_count) {
+            printf("Indicators (%zu):\n", ioc_count);
+            for (size_t i = 0; i < ioc_count; ++i)
+                printf("  %s\n", iocs[i]);
+        }
+
+        for (size_t i = 0; i < xor_count; ++i)
+            printf("XOR candidate: key=0x%02x score=%d offset=%zu preview=\"%s\"\n",
+                   xors[i].key, xors[i].score, xors[i].offset, xors[i].preview);
+
+#ifdef WITH_CAPSTONE
+        if (disasm_ok)
+            printf("\nDisassembly (first %d bytes):\n%s\n", DISASM_LEN, disbuf);
+#endif
+
+#if defined(WITH_YARA)
+        if (yara_rules) {
+            printf("\n-- YARA report (%s) --\n%s",
+                   yara_rules, yara_report ? yara_report : "(unavailable)");
+            if (yara_report && yara_report[0] &&
+                yara_report[strlen(yara_report) - 1] != '\n')
+                putchar('\n');
+        }
+#endif
     }
 
     /* Cleanup */
@@ -168,6 +237,12 @@ int main(int argc, char **argv) {
 
     for (size_t i = 0; i < utf16_count; ++i) free(utf16[i]);
     free(utf16);
+
+    if (iocs) {
+        for (size_t i = 0; i < ioc_count; ++i) free(iocs[i]);
+        free(iocs);
+    }
+    free(yara_report);
 
     free(wins);
     free(elf_secs);

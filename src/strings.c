@@ -88,3 +88,59 @@ int looks_like_api(const char *s) {
     if (strchr(s, '(') || strchr(s, ')')) return 1;
     return 0;
 }
+
+/* ---------------- Indicator-of-interest collection ---------------- */
+
+static int push_ioc(char ***list, size_t *count, size_t *cap,
+                    const char *tag, const char *value)
+{
+    if (*count >= MAX_JSON_INDICATORS) return 0;
+
+    if (*count == *cap) {
+        size_t ncap = *cap ? *cap * 2 : 32;
+        char **nl = realloc(*list, ncap * sizeof(char *));
+        if (!nl) return -1;                       /* OOM: abort collection */
+        *list = nl;
+        *cap = ncap;
+    }
+
+    size_t tlen = strlen(tag), vlen = strlen(value);
+    char *buf = malloc(tlen + vlen + 8);          /* "[tag] value" + slack */
+    if (!buf) return -1;
+    snprintf(buf, tlen + vlen + 8, "[%s] %s", tag, value);
+
+    for (size_t i = 0; i < *count; ++i) {         /* dedupe */
+        if (strcmp((*list)[i], buf) == 0) {
+            free(buf);
+            return 0;
+        }
+    }
+
+    (*list)[(*count)++] = buf;
+    return 0;
+}
+
+size_t collect_ioc_strings(char **strings, size_t count, char ***out_indicators)
+{
+    *out_indicators = NULL;
+    if (!strings || count == 0) return 0;
+
+    char **list = NULL;
+    size_t n = 0, cap = 0;
+
+    size_t scan = count < IOC_SCAN_LIMIT ? count : IOC_SCAN_LIMIT;
+    for (size_t i = 0; i < scan && n < MAX_JSON_INDICATORS; ++i) {
+        const char *s = strings[i];
+        if (!s || !*s) continue;
+
+        int stop = 0;                             /* >0 : matches, tagged */
+        if (looks_like_url(s))       stop = push_ioc(&list, &n, &cap, "url", s);
+        else if (looks_like_ipv4(s)) stop = push_ioc(&list, &n, &cap, "ipv4", s);
+        else if (looks_like_path(s)) stop = push_ioc(&list, &n, &cap, "path", s);
+        else if (looks_like_api(s))  stop = push_ioc(&list, &n, &cap, "api", s);
+        if (stop < 0) break;
+    }
+
+    *out_indicators = list;                       /* possibly NULL (no hits/OOM) */
+    return n;
+}
