@@ -29,7 +29,7 @@ The goal of REX is to help analysts spend less time collecting basic information
 
 ---
 
-## What’s new (vNext)
+## What’s New in 2.0.0
 
 - **Obfuscation / encryption heuristics (probabilistic)**
   - Adds report fields: `ObfuscationType`, `ObfuscationConfidence`, `ObfuscationSignals`.
@@ -220,6 +220,12 @@ Optional YARA support:
 sudo apt install yara libyara-dev
 ```
 
+Optional Capstone support:
+
+```bash
+sudo apt install libcapstone-dev
+```
+
 ---
 
 ## Build
@@ -321,7 +327,7 @@ Planned features:
 - [ ] Import/export analysis
 - [ ] Function identification
 - [ ] Embedded file detection
-- [ ] Improved YARA engine
+- [x] Improved YARA engine *(native libyara scanning shipped in 2.0.0; PE/ELF hardening also landed — see CHANGELOG)*
 - [ ] HTML report generation
 - [ ] Interactive GUI dashboard
 
@@ -396,6 +402,8 @@ GitHub: [https://github.com/yeabsira-mihret](https://github.com/yeabsira-mihret)
 <p align="center">
 Built for learning, research, and the future of reverse engineering.
 </p>
+
+![Version](https://img.shields.io/badge/version-2.0.0-blue)
 
 ![Build](https://github.com/yeabsira-mihret/REX/actions/workflows/build.yml/badge.svg)
 

@@ -8,6 +8,9 @@
 #ifndef REX_H
 #define REX_H
 
+/* Project version (single source of truth for rex_core output). */
+#define REX_VERSION "2.0.0"
+
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>

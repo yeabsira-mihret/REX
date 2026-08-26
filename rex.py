@@ -25,6 +25,8 @@ try:
 except Exception:
     YARA_PY_PRESENT = False
 
+__version__ = "2.0.0"
+
 REX_CORE_BIN = "./rex_core"
 
 # ====================== HELPERS ======================
@@ -116,7 +118,7 @@ def start_gui():
         return
 
     app = tk.Tk()
-    app.title("REX — Reverse Engineering Explorer")
+    app.title(f"REX v{__version__} — Reverse Engineering Explorer")
     app.geometry("1100x750")
 
     top = ttk.Frame(app, padding=8)
@@ -282,6 +284,8 @@ def cli_main(argv):
     ap.add_argument("--yara", help="yara rules file")
     ap.add_argument("-o", "--out", help="write report to JSON file")
     ap.add_argument("--gui", action="store_true", help="start GUI")
+    ap.add_argument("--version", action="version",
+                    version=f"rex.py {__version__}")
     args = ap.parse_args(argv)
 
     if args.gui:

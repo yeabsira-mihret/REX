@@ -14,8 +14,15 @@
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: %s <file> [--json] [--yara rules.yar]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <file> [--json] [--yara rules.yar] [--version]\n", argv[0]);
         return 1;
+    }
+
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-V") == 0) {
+            printf("rex_core %s\n", REX_VERSION);
+            return 0;
+        }
     }
 
     const char *path = argv[1];
@@ -86,6 +93,10 @@ int main(int argc, char **argv) {
     /* === Output === */
     if (json_flag) {
         printf("{\n");
+
+        printf("  \"ToolVersion\":");
+        json_escape_and_print(REX_VERSION);
+        printf(",\n");
 
         printf("  \"File\":");
         json_escape_and_print(path);
@@ -199,6 +210,7 @@ int main(int argc, char **argv) {
 
         printf("\n}\n");
     } else {
+        printf("REX v%s - Reverse Engineering Explorer\n", REX_VERSION);
         printf("File: %s\nSize: %zu\nSHA256: %s\nType: %s (%s)\nEntropy: %.6f\n",
                path, size, hash, ftype, fdetail, ent);
 
