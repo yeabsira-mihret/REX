@@ -31,6 +31,53 @@ static uint32_t rd32(const unsigned char *p) {
          | ((uint32_t)p[3] << 24);
 }
 
+static uint64_t rd64(const unsigned char *p) {
+    return (uint64_t)rd32(p) | ((uint64_t)rd32(p + 4) << 32);
+}
+
+/* Data-directory indices used below. */
+#define DIR_EXPORT 0
+#define DIR_IMPORT 1
+
+/* Defined further down; kept as prototype so parser order is flexible. */
+static int get_data_directory(const unsigned char *data, size_t size,
+                              uint32_t index, uint32_t *rva, uint32_t *dirsz);
+
+/*
+ * Shared PE header locator used by every directory-walking parser.
+ * Validates DOS header, e_lfanew, PE signature and COFF span; fills the
+ * COFF offset, optional-header offset/magic/size, section-table offset and
+ * section count. Returns 1 when the layout is trustworthy.
+ */
+static int locate_pe_layout(const unsigned char *data, size_t size,
+                            size_t *coff_out, size_t *opt_off, uint16_t *magic,
+                            uint16_t *optsz, size_t *sect_off, uint16_t *nsec) {
+    if (!data || size < 64) return 0;
+    if (rd16(data) != 0x5A4D) return 0;               /* "MZ" */
+
+    size_t nt_off = (size_t)rd32(data + 60);          /* e_lfanew */
+    if (nt_off == 0 || nt_off + 4 > size) return 0;
+    if (rd32(data + nt_off) != 0x00004550) return 0;  /* "PE\0\0" */
+
+    size_t coff = nt_off + 4;
+    if (coff + 20 > size) return 0;
+
+    uint16_t ns  = rd16(data + coff + 2);
+    uint16_t osz = rd16(data + coff + 16);
+    size_t   so  = coff + 20 + (size_t)osz;
+    size_t   spn = (size_t)ns * 40;
+    if (so > size || spn > size - so) return 0;
+
+    *coff_out = coff;
+    *opt_off  = coff + 20;
+    *magic    = rd16(data + coff + 20);
+    *optsz    = osz;
+    *sect_off = so;
+    *nsec     = ns;
+    return 1;
+}
+
+
 size_t parse_pe_sections(const unsigned char *data, size_t size, PeSection **out) {
     *out = NULL;
     if (!data || size < 64) return 0;                 /* DOS header minimal span */
@@ -67,3 +114,312 @@ size_t parse_pe_sections(const unsigned char *data, size_t size, PeSection **out
     *out = arr;
     return (size_t)nsec;
 }
+
+/* ------------------------------------------------------------------------ */
+/* Import/export table walking (v2.1.0)                                      */
+/* ------------------------------------------------------------------------ */
+
+/* Map an RVA into a file offset via the section table. Returns 1 when the
+ * RVA lies inside a section with non-empty raw data and the derived file
+ * offset fits inside the buffer. */
+static int rva_to_offset(const unsigned char *data, size_t size,
+                         uint16_t nsec, size_t sect_off, uint32_t rva,
+                         size_t *file_off) {
+    if (!sect_off || rva == 0) return 0;
+    for (size_t i = 0; i < nsec; ++i) {
+        const unsigned char *sh = data + sect_off + i * 40;
+        uint32_t va    = rd32(sh + 12);               /* VirtualAddress     */
+        uint32_t rsize = rd32(sh + 16);               /* SizeOfRawData      */
+        uint32_t rptr  = rd32(sh + 20);               /* PointerToRawData   */
+        if (rsize == 0 || rptr == 0) continue;
+        if (rva < va) continue;
+        uint64_t delta = (uint64_t)rva - (uint64_t)va;
+        if (delta >= rsize) continue;
+        uint64_t fo = (uint64_t)rptr + delta;
+        if (fo > size) continue;
+        *file_off = (size_t)fo;
+        return 1;
+    }
+    return 0;
+}
+
+/* Copy a NUL-terminated name into dst, reading at most limit bytes from a
+ * region known to be inside the buffer. Always NUL-terminates. */
+static void copy_bounded_name(char *dst, size_t dsize,
+                              const unsigned char *src, size_t limit) {
+    size_t n = 0;
+    while (n < limit && n < dsize - 1 && src[n] != '\0') {
+        dst[n] = (char)src[n];
+        n++;
+    }
+    dst[n] = '\0';
+}
+
+/* Heap-duplicate an in-bounds name (usable length capped at 191). NULL on
+ * OOM; caller checks. */
+static char *dup_bounded_name(const unsigned char *src, size_t limit) {
+    size_t n = 0;
+    while (n < limit && n < 192 && src[n] != '\0') n++;
+    char *s = malloc(n + 1);
+    if (!s) return NULL;
+    memcpy(s, src, n);
+    s[n] = '\0';
+    return s;
+}
+
+/*
+ * Exports (by-name list only): module self-name plus each named export with
+ * its adjusted ordinal and function RVA.
+ */
+size_t parse_pe_exports(const unsigned char *data, size_t size,
+                        char **out_module, PeExport **out) {
+    if (out_module) *out_module = NULL;
+    *out = NULL;
+
+    uint32_t dir_rva = 0, dir_sz = 0;
+    if (!get_data_directory(data, size, DIR_EXPORT, &dir_rva, &dir_sz))
+        return 0;
+    (void)dir_sz;                                     /* presence check only */
+    if (dir_rva == 0) return 0;
+
+    size_t coff, opt_off, sect_off;
+    uint16_t magic, optsz, nsec;
+    if (!locate_pe_layout(data, size, &coff, &opt_off, &magic,
+                          &optsz, &sect_off, &nsec))
+        return 0;
+
+    size_t ent_off = 0;
+    if (!rva_to_offset(data, size, nsec, sect_off, dir_rva, &ent_off))
+        return 0;
+    if (ent_off + 40 > size) return 0;
+
+    const unsigned char *e = data + ent_off;
+    uint32_t name_rva   = rd32(e + 12);
+    uint32_t ord_base   = rd32(e + 16);
+    uint32_t nfuncs     = rd32(e + 24 - 4);           /* NumberOfFunctions */
+    uint32_t nnames     = rd32(e + 28 - 4);           /* NumberOfNames     */
+    uint32_t eat_rva    = rd32(e + 28);
+    uint32_t names_rva  = rd32(e + 32);
+    uint32_t ords_rva   = rd32(e + 36);
+
+    /* Module self-name. */
+    char *module = NULL;
+    if (name_rva) {
+        size_t mo = 0;
+        if (rva_to_offset(data, size, nsec, sect_off, name_rva, &mo)) {
+            size_t lim = size - mo;
+            if (lim > 192) lim = 192;
+            module = dup_bounded_name(data + mo, lim);
+            if (!module) return 0;                    /* OOM               */
+        }
+    }
+
+    size_t cap = nnames;
+    if (cap > MAX_PE_EXPORTS) cap = MAX_PE_EXPORTS;
+    PeExport *arr = NULL;
+    if (cap) {
+        arr = calloc(cap, sizeof(PeExport));
+        if (!arr) { free(module); return 0; }
+    }
+
+    /* Name-pointer table bases (optional when there are no names). */
+    size_t names_off = 0, ords_off = 0, eat_off = 0;
+    int have_names  = names_rva &&
+                      rva_to_offset(data, size, nsec, sect_off, names_rva,
+                                    &names_off);
+    int have_ords   = have_names && ords_rva &&
+                      rva_to_offset(data, size, nsec, sect_off, ords_rva,
+                                    &ords_off);
+    int have_eat    = eat_rva &&
+                      rva_to_offset(data, size, nsec, sect_off, eat_rva,
+                                    &eat_off);
+
+    size_t n = 0;
+    for (; n < cap; ++n) {
+        if (!have_names || !have_ords || names_off + n * 4 + 4 > size ||
+            ords_off + n * 2 + 2 > size)
+            break;
+
+        uint32_t nrva = rd32(data + names_off + n * 4);
+        char *sname = NULL;
+        if (nrva) {
+            size_t so = 0;
+            if (rva_to_offset(data, size, nsec, sect_off, nrva, &so)) {
+                size_t lim = size - so;
+                if (lim > 192) lim = 192;
+                sname = dup_bounded_name(data + so, lim);
+            }
+        }
+
+        uint16_t idx   = rd16(data + ords_off + n * 2);
+        uint32_t frva  = 0;
+        if (have_eat && idx < (uint16_t)(nfuncs ? (nfuncs > 0xFFFF
+                                                 ? 0xFFFF : nfuncs) : 0) &&
+            eat_off + (size_t)idx * 4 + 4 <= size)
+            frva = rd32(data + eat_off + (size_t)idx * 4);
+
+                arr[n].name    = sname;                       /* may be NULL       */
+        arr[n].ordinal = (uint16_t)(ord_base + idx);
+        arr[n].rva     = frva;
+        ++n;                                         /* advance to next slot */
+    }
+
+    if (out_module) *out_module = module;
+    else          free(module);
+    if (n == 0) {                                     /* no usable entries */
+        free(arr);
+        *out = NULL;
+        return 0;
+    }
+    *out = arr;
+    return n;
+}
+
+void free_pe_exports(char *module, PeExport *arr, size_t count) {
+    if (arr) {
+        for (size_t i = 0; i < count; ++i)
+            free(arr[i].name);
+    }
+    free(arr);
+    free(module);
+}
+
+static int get_data_directory(const unsigned char *data, size_t size,
+                              uint32_t index, uint32_t *rva, uint32_t *dirsz) {
+    size_t coff, opt_off, sect_off;
+    uint16_t magic, optsz, nsec;
+    if (!locate_pe_layout(data, size, &coff, &opt_off, &magic,
+                          &optsz, &sect_off, &nsec))
+        return 0;
+
+    size_t dd_base = (magic == 0x20B) ? 112u : 96u;   /* PE32+ vs PE32 */
+    if ((size_t)optsz < dd_base + 8ull * (index + 1))
+        return 0;
+
+    const unsigned char *d = data + opt_off + dd_base + 8ull * index;
+    if (d + 8 > data + size) return 0;
+
+    *rva   = rd32(d);
+    *dirsz = rd32(d + 4);
+    return 1;
+}
+
+static void pei_purge(PeImportDll *arr, size_t upto) {
+    for (size_t i = 0; i < upto; ++i) {
+        if (arr[i].funcs) {
+            for (size_t j = 0; j < arr[i].func_count; ++j)
+                free(arr[i].funcs[j]);
+            free(arr[i].funcs);
+            arr[i].funcs = NULL;
+        }
+        arr[i].func_count = 0;
+    }
+}
+
+void free_pe_imports(PeImportDll *arr, size_t count) {
+    if (!arr) return;
+    pei_purge(arr, count);
+    free(arr);
+}
+
+size_t parse_pe_imports(const unsigned char *data, size_t size, PeImportDll **out) {
+    *out = NULL;
+
+    uint32_t dir_rva = 0, dir_sz = 0;
+    if (!get_data_directory(data, size, DIR_IMPORT, &dir_rva, &dir_sz))
+        return 0;
+    if (dir_rva == 0) return 0;
+
+    size_t coff, opt_off, sect_off;
+    uint16_t magic, optsz, nsec;
+    if (!locate_pe_layout(data, size, &coff, &opt_off, &magic,
+                          &optsz, &sect_off, &nsec))
+        return 0;
+
+    unsigned tw = (magic == 0x20B) ? 8u : 4u;         /* thunk width */
+
+    size_t idt_off = 0;
+    if (!rva_to_offset(data, size, nsec, sect_off, dir_rva, &idt_off))
+        return 0;
+
+    PeImportDll *arr = calloc(MAX_PE_IMPORT_DLLS, sizeof(PeImportDll));
+    if (!arr) return 0;
+
+    size_t ndll = 0;
+    for (size_t d = 0; d < MAX_PE_IMPORT_DLLS; ++d) {
+        size_t desc = idt_off + d * 20;
+        if (desc + 20 > size) break;                  /* IDT outside buffer */
+
+        uint32_t oft = rd32(data + desc);             /* OriginalFirstThunk */
+        uint32_t ft  = rd32(data + desc + 16);        /* FirstThunk         */
+        uint32_t nm  = rd32(data + desc + 12);        /* Name RVA           */
+
+        if (oft == 0 && ft == 0 && nm == 0) break;    /* null terminator    */
+        if (nm == 0) continue;                        /* unusable descriptor*/
+
+        /* DLL name (read span bounded to 128 bytes). */
+        size_t nm_off = 0;
+        if (rva_to_offset(data, size, nsec, sect_off, nm, &nm_off)) {
+            size_t lim = size - nm_off;
+            if (lim > 128) lim = 128;
+            copy_bounded_name(arr[ndll].dll, sizeof(arr[ndll].dll),
+                              data + nm_off, lim);
+        }
+        if (!arr[ndll].dll[0]) continue;
+
+        char **funcs = calloc(MAX_PE_IMPORT_FUNCS, sizeof(char *));
+        if (!funcs) {
+            pei_purge(arr, ndll);
+            free(arr);
+            return 0;                                 /* OOM: abort walk    */
+        }
+
+        /* Thunk array: prefer the unbound OriginalFirstThunk. */
+        uint32_t thunk_rva = oft ? oft : ft;
+        size_t thk_off = 0;
+        size_t nf = 0;
+        if (thunk_rva &&
+            rva_to_offset(data, size, nsec, sect_off, thunk_rva, &thk_off)) {
+            for (size_t t = 0; t < MAX_PE_IMPORT_FUNCS; ++t) {
+                size_t te = thk_off + t * tw;
+                if (te + tw > size) break;
+                uint64_t val =
+                    (tw == 8) ? rd64(data + te) : (uint64_t)rd32(data + te);
+                if (val == 0) break;                  /* thunk terminator   */
+
+                char *fn = NULL;
+                int by_ord = (tw == 8) ? (val >> 63) : ((val >> 31) & 1u);
+                if (by_ord) {                         /* ordinal import     */
+                    fn = malloc(16);
+                    if (!fn) break;
+                    snprintf(fn, 16, "#%u", (unsigned)(val & 0xFFFFu));
+                } else {
+                    size_t ibn = 0;
+                    if (rva_to_offset(data, size, nsec, sect_off,
+                                      (uint32_t)val, &ibn) &&
+                        ibn + 2 <= size) {
+                        size_t lim = size - ibn - 2;  /* skip 2-byte Hint   */
+                        if (lim > 192) lim = 192;
+                        fn = dup_bounded_name(data + ibn + 2, lim);
+                    }
+                }
+                if (!fn) break;                       /* OOM / unmapped name*/
+                funcs[nf++] = fn;
+            }
+        }
+
+        arr[ndll].funcs = funcs;
+        arr[ndll].func_count = nf;
+        ndll++;
+    }
+
+    (void)dir_sz;
+    if (ndll == 0) {
+        free(arr);
+        return 0;
+    }
+    *out = arr;
+    return ndll;
+}
+
+
