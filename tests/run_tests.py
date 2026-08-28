@@ -77,6 +77,49 @@ def analyze(core, path):
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
+def python_selfcheck():
+    """Pure-python regression coverage that runs even without a built core."""
+    try:
+        sys.path.insert(0, ROOT)
+        import rex                                        # noqa: E402
+    except Exception as exc:
+        record("py: rex importable", False, repr(exc))
+        return False
+
+    doc = {
+        "File": "evil.bin", "Size": 42, "SHA256": "a" * 64,
+        "Type": "Unknown", "TypeDetail": "", "Entropy": 7.53,
+        "ObfuscationType": "Test-Packed", "ObfuscationConfidence": 0.91,
+        "ObfuscationSignals": ["High overall entropy"],
+        "Indicators": ["[url] http://x.example/<script>evil"],
+        "AsciiStrings": ["<img src=x onerror=alert(1)>"],
+        "Utf16Strings": [],
+        "XorCandidates": [{"key": 55, "score": 900, "offset": 3,
+                           "preview": "REXPAYLOAD_MARKER"}],
+        "ElfSections": [],
+        "PeSections": [{"name": ".text", "raw_size": 64, "raw_ptr": 496}],
+        "PeImports": [{"Dll": "kernel32.dll",
+                       "Functions": ["CreateFileA", "#7"]}],
+        "PeExports": {"Module": "rexsample.dll", "Count": 2,
+                      "Entries": [{"Name": "OpenEvilPayload",
+                                   "Ordinal": 1, "Rva": 4096}]},
+    }
+    try:
+        page = rex.build_html_report(doc)
+    except Exception as exc:
+        record("py: html generation", False, repr(exc))
+        return False
+
+    good = ("<html" in page.lower()
+            and "&lt;script&gt;" in page          # untrusted data escaped
+            and "<img src=x" not in page
+            and "REXPAYLOAD_MARKER" in page       # xor preview rendered
+            and "kernel32.dll" in page            # imports rendered
+            and "OpenEvilPayload" in page)        # exports rendered
+    record("py: html render + escaping", good)
+    return good
+
+
 def check_schema(tag, d):
     """Validate the common JSON contract emitted by rex_core --json."""
     ok = True
@@ -103,21 +146,42 @@ def check_schema(tag, d):
               "ElfSections", "PeSections", "ObfuscationSignals"):
         need(isinstance(d.get(k), list), f"{k} not a list")
     xors = d.get("XorCandidates")
-    need(isinstance(xors, list) and len(xors) == 5,
-         f"XorCandidates must have 5 entries, got {xors!r:.60}")
-    if isinstance(xors, list) and len(xors) == 5:
+    need(isinstance(xors, list) and 0 <= len(xors) <= 5,
+         f"XorCandidates must have 0..5 entries, got {xors!r:.60}")
+    if isinstance(xors, list) and 0 <= len(xors) <= 5:
         need(all(isinstance(c.get("key"), int) and 0 < c["key"] < 256
                  for c in xors), "bad xor keys")
         need(all(isinstance(c.get("score"), int) for c in xors),
              "non-int xor score")
+
+    imps = d.get("PeImports")
+    need(isinstance(imps, list), "PeImports not a list")
+    need(all(isinstance(x.get("Dll"), str)
+             and isinstance(x.get("Functions"), list)
+             for x in (imps or [])), "bad PeImports shape")
+
+    exps = d.get("PeExports")
+    need(isinstance(exps, dict) and isinstance(exps.get("Entries"), list),
+         "bad PeExports shape")
+    need(all(isinstance(e.get("Name"), str)
+             and isinstance(e.get("Ordinal"), int)
+             for e in (exps.get("Entries") or [])), "bad export entries")
     record(f"{tag}: schema", ok, "; ".join(reasons))
     return ok
 
 
 def main():
+    html_ok = python_selfcheck()                      # runs regardless of core
+
     core = find_core()
     if not core:
         print("[SKIP] rex_core binary not found -- build it first (make).")
+        passed = sum(1 for r in RESULTS if r)
+        failed = len(RESULTS) - passed
+        if failed:
+            print(f"\n=== REX self-test (python-only): "
+                  f"{passed} passed, {failed} failed ===")
+            return 1
         return 0
 
     print(f"[*] using rex_core: {core}\n")
@@ -150,11 +214,36 @@ def main():
     psecs = (d or {}).get("PeSections", [])
     pnames = [s.get("name") for s in psecs]
     record("pe: '.text'/'.rdata' parsed",
-           pnames == [".text", ".rdata"], f"sections={pnames}")
+           pnames[:2] == [".text", ".rdata"], f"sections={pnames}")
+    record("pe: import/export sections parsed",
+           pnames[2:] == [".idata", ".edata"], f"sections={pnames}")
     sized_ok = bool(psecs) and all(
-        isinstance(s.get("raw_size"), int) and s["raw_size"] == 0x40
+        isinstance(s.get("raw_size"), int) and s["raw_size"] > 0
         for s in psecs)
-    record("pe: raw section sizes correct", sized_ok)
+    record("pe: raw section sizes positive", sized_ok)
+
+    # ---- PE import/export table walking --------------------------------------
+    imps = (d or {}).get("PeImports") or []
+    dll0 = imps[0].get("Dll") if imps else None
+    fnames = list(imps[0].get("Functions", [])) if imps else []
+    record("pe: kernel32.dll import parsed",
+           dll0 == "kernel32.dll" and len(fnames) >= 2,
+           f"dll={dll0!r} funcs={fnames!r:.120}")
+    record("pe: imported names recovered",
+           "CreateFileA" in fnames and "VirtualAlloc" in fnames,
+           f"funcs={fnames!r:.120}")
+
+    exps_obj = (d or {}).get("PeExports") or {}
+    enames = [e.get("Name") for e in exps_obj.get("Entries", [])]
+    eords = [e.get("Ordinal") for e in exps_obj.get("Entries", [])]
+    wanted = {"OpenEvilPayload", "WriteDropperFile"}
+    missing = wanted - set(x for x in enames if x)
+    record("pe: export module named",
+           exps_obj.get("Module") == "rexsample.dll",
+           f"module={exps_obj.get('Module')!r}")
+    record("pe: exports recovered",
+           not missing and all(isinstance(o, int) and o >= 1 for o in eords),
+           f"missing={sorted(missing)} ordinals={eords}")
 
     # ---- XOR candidate recovery ---------------------------------------------
     d, _ = analyze(core, S["xor_payload.bin"])

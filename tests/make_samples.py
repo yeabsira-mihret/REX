@@ -74,13 +74,85 @@ def build_elf():
 
 
 def build_pe():
-    """Minimal valid PE32+ style image: DOS header, COFF, two sections."""
-    nsec = 2
-    content = 0x40
-    header_end = 0x40 + 4 + 20 + nsec * 40
-    raw1 = header_end
-    raw2 = raw1 + content
-    total = raw2 + content
+    """Deterministic PE32+ style image exercising every parser path:
+    four sections plus working import and export data directories."""
+    optsz = 240                                  # full PE32+ optional header
+    coff_off = 0x44                              # PE\0\0 then COFF
+    opt_off = coff_off + 20                      # 0x58
+    sectab_off = opt_off + optsz                 # 0x148
+    nsec = 4                                     # .text .rdata .idata .edata
+    sectab_len = nsec * 40                       # 160
+    raw_start = ((sectab_off + sectab_len) + 15) // 16 * 16   # 496
+
+    text_b = bytes((i * 7 + 11) & 0xFF for i in range(0x40))
+    rdata_b = bytes(reversed(text_b))
+
+    # ------------------------- import directory -------------------------
+    dll_n = b"kernel32.dll\x00"
+    ib1 = struct.pack("<H", 0) + b"CreateFileA\x00"
+    ib2 = struct.pack("<H", 0) + b"VirtualAlloc\x00"
+    ib1_sp = (len(ib1) + 1) // 2 * 2             # even-align each entry
+    ib2_sp = (len(ib2) + 1) // 2 * 2
+    ia_va = 0x3000                               # .idata virtual address
+
+    off_thunk = (ib1_sp + ib2_sp + 7) // 8 * 8   # 8-align thunk arrays
+    thunks = [(ia_va + 0), (ia_va + ib1_sp), 0]  # hint/name RVAs
+    off_ft = off_thunk + 8 * len(thunks)
+    off_dll = off_ft + 8 * len(thunks)
+    off_desc = (off_dll + len(dll_n) + 7) // 8 * 8
+
+    idata = bytearray(off_desc + 2 * 20)
+    idata[0:len(ib1)] = ib1
+    idata[ib1_sp:ib1_sp + len(ib2)] = ib2
+    arr = struct.pack("<QQQ", *[t or 0 for t in (thunks[0], thunks[1], 0)])
+    idata[off_thunk:off_thunk + 24] = arr
+    idata[off_ft:off_ft + 24] = arr              # bound FirstThunk copy
+    idata[off_dll:off_dll + len(dll_n)] = dll_n
+    desc_of = struct.pack("<IIIII", ia_va + off_thunk, 0, 0,
+                          ia_va + off_dll, ia_va + off_ft)
+    idata[off_desc:off_desc + 20] = desc_of      # followed by zero descriptor
+    idata_len = len(idata)
+
+    # ------------------------- export directory -------------------------
+    ea_va = 0x4000                               # .edata virtual address
+    exp_self = b"rexsample.dll\x00"
+    exp_a = b"OpenEvilPayload\x00"
+    exp_b = b"WriteDropperFile\x00"
+    str_off = 40 + 8 + 4 + 4 + 4                 # dir + EAT + names + ords
+    o_self = str_off
+    o_a = o_self + len(exp_self)
+    o_b = o_a + len(exp_a)
+
+    edata = bytearray(str_off + len(exp_self) + len(exp_a) + len(exp_b))
+    struct.pack_into("<IIHHIIIIIII", edata, 0,
+                     0, 0, 0, 0,                 # flags / timestamp / ver
+                     ea_va + o_self,             # module name RVA
+                     1,                          # OrdinalBase
+                     2,                          # NumberOfFunctions
+                     2,                          # NumberOfNames
+                     ea_va + 40,                 # AddressOfFunctions
+                     ea_va + 48,                 # AddressOfNames
+                     ea_va + 56)                 # AddressOfNameOrdinals
+    struct.pack_into("<II", edata, 40, 0x1000, 0x1010)     # function RVAs
+    struct.pack_into("<II", edata, 48, ea_va + o_a, ea_va + o_b)
+    struct.pack_into("<HH", edata, 56, 0, 1)               # ordinal indices
+    edata[o_self:o_self + len(exp_self)] = exp_self
+    edata[o_a:o_a + len(exp_a)] = exp_a
+    edata[o_b:o_b + len(exp_b)] = exp_b
+    edata_len = len(edata)
+
+    secs = [(".text",  text_b,        0x1000, 0x60000020),
+            (".rdata", rdata_b,       0x2000, 0x40000040),
+            (".idata", bytes(idata),  ia_va,  0xC0000040),
+            (".edata", bytes(edata),  ea_va,  0x40000040)]
+
+    def align16(x):
+        return (x + 15) // 16 * 16
+
+    p = raw_start
+    for _n, _b, _va, _c in secs:
+        p += align16(len(_b))
+    total = p                                    # end of last raw region
 
     dos = b"MZ" + b"\x00" * 58 + struct.pack("<i", 0x40)
 
@@ -91,23 +163,45 @@ def build_pe():
     img = bytearray(total)
     img[0:64] = dos
     img[0x40:0x44] = b"PE\x00\x00"
-    img[0x44:0x44 + 20] = struct.pack("<HHIIIHH",
-                                      0x8664,            # Machine x64
-                                      nsec,
-                                      0x60000000,        # TimeDateStamp
-                                      0, 0,              # symbol table
-                                      0,                 # SizeOfOptionalHeader
-                                      0x0022)            # Characteristics
+    img[coff_off:coff_off + 20] = struct.pack("<HHIIIHH",
+                                              0x8664,          # Machine x64
+                                              nsec,
+                                              0x60000000,      # TimeDateStamp
+                                              0, 0,            # symbol table
+                                              optsz,           # SizeOfOptionalHeader
+                                              0x0022)          # Characteristics
 
-    sectab = 0x40 + 4 + 20
-    table = (sechdr(b".text", content, 0x1000, content, raw1, 0x60000020) +
-             sechdr(b".rdata", content, 0x2000, content, raw2, 0x40000040))
-    img[sectab:sectab + len(table)] = table
+    # PE32+ optional header with export/import data directories.
+    opt = bytearray(optsz)
+    struct.pack_into("<H", opt, 0, 0x20B)        # Magic PE32+
+    struct.pack_into("<I", opt, 16, 0x1000)      # AddressOfEntryPoint
+    struct.pack_into("<Q", opt, 24, 0x140000000) # ImageBase
+    struct.pack_into("<I", opt, 32, 0x1000)      # SectionAlignment
+    struct.pack_into("<I", opt, 36, 0x10)        # FileAlignment
+    struct.pack_into("<I", opt, 56, 0x6000)      # SizeOfImage
+    struct.pack_into("<I", opt, 60, raw_start)   # SizeOfHeaders
+    struct.pack_into("<H", opt, 68, 3)           # Subsystem console
+    struct.pack_into("<I", opt, 108, 16)         # NumberOfRvaAndSizes
+    struct.pack_into("<II", opt, 112, ea_va, edata_len)         # dir0 exports
+    struct.pack_into("<II", opt, 120, ia_va + off_desc,         # dir1 imports
+                     idata_len)                                 # -> descriptors
+    img[opt_off:opt_off + optsz] = opt
 
-    blob = bytes((i * 7 + 11) & 0xFF for i in range(content))
-    img[raw1:raw1 + content] = blob
-    img[raw2:raw2 + content] = blob[::-1]
+    table_len = sectab_len
+    buf = bytearray()
+    q = raw_start
+    for name, blob, va, chars in secs:
+        nb = name.encode() if isinstance(name, str) else name
+        buf += sechdr(nb, len(blob), va, len(blob), q, chars)
+        q += align16(len(blob))
+    img[sectab_off:sectab_off + table_len] = buf[:table_len]
+
+    q = raw_start
+    for _name, blob, _va, _chars in secs:
+        img[q:q + len(blob)] = blob
+        q += align16(len(blob))
     return bytes(img)
+
 
 
 def build_xor_payload(key=0x37):
@@ -156,7 +250,7 @@ def build_all(outdir=None):
         # Malformed inputs: parsers must reject them gracefully (no crash).
         "fuzz_truncated_pe.bin": build_pe()[:12],
         "fuzz_bad_lfanew.exe": (build_pe()[:60] +
-                                struct.pack("<i", 0xFFFFFFF0) +
+                                struct.pack("<I", 0xFFFFFFF0) +
                                 build_pe()[64:]),
         "fuzz_nsec_huge.exe": bytearray(build_pe())[:96],
         "fuzz_elf_shnum_huge.elf": build_elf()[:120],

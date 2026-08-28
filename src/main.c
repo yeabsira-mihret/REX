@@ -90,6 +90,13 @@ int main(int argc, char **argv) {
     elf_count = parse_elf_sections(data, size, &elf_secs);
     pe_count = parse_pe_sections(data, size, &pe_secs);
 
+    /* PE import/export directory walking (v2.1.0). */
+    PeImportDll *imports = NULL;
+    PeExport *exports = NULL;
+    char *export_module = NULL;
+    size_t import_dlls  = parse_pe_imports(data, size, &imports);
+    size_t export_count = parse_pe_exports(data, size, &export_module, &exports);
+
     /* === Output === */
     if (json_flag) {
         printf("{\n");
@@ -190,7 +197,39 @@ int main(int argc, char **argv) {
             printf(",\"raw_size\":%u,\"raw_ptr\":%u}",
                    pe_secs[i].raw_size, pe_secs[i].raw_ptr);
         }
-        printf("\n  ]\n");
+        printf("\n  ]");
+
+        /* PE imports */
+        printf(",\n  \"PeImports\":[");
+        for (size_t i = 0; i < import_dlls; ++i) {
+            if (i) printf(",");
+            printf("\n    {\"Dll\":");
+            json_escape_and_print(imports[i].dll);
+            printf(",\"Functions\":[");
+            for (size_t j = 0; j < imports[i].func_count; ++j) {
+                if (j) printf(",");
+                json_escape_and_print(imports[i].funcs[j]);
+            }
+            printf("]}");
+        }
+        printf("],\n");
+
+        /* PE exports */
+        printf("  \"PeExports\":{\"Module\":");
+        json_escape_and_print(export_module ? export_module : "");
+        printf(",\"Count\":%zu,\"Entries\":[", export_count);
+        for (size_t i = 0; i < export_count; ++i) {
+            if (i) printf(",");
+            printf("\n    {\"Name\":");
+            if (exports[i].name)
+                json_escape_and_print(exports[i].name);
+            else
+                printf("null");
+            printf(",\"Ordinal\":%u,\"Rva\":%u}",
+                   (unsigned)exports[i].ordinal,
+                   (unsigned)exports[i].rva);
+        }
+        printf("\n  ]}");
 
         if (disasm_ok) {
             printf(",\n  \"Disassembly\":");
@@ -233,6 +272,29 @@ int main(int argc, char **argv) {
             printf("XOR candidate: key=0x%02x score=%d offset=%zu preview=\"%s\"\n",
                    xors[i].key, xors[i].score, xors[i].offset, xors[i].preview);
 
+        if (import_dlls) {
+            printf("PE imports (%zu):\n", import_dlls);
+            for (size_t i = 0; i < import_dlls; ++i) {
+                printf("  %s (%zu):", imports[i].dll, imports[i].func_count);
+                for (size_t j = 0; j < imports[i].func_count && j < 8; ++j)
+                    printf(" %s", imports[i].funcs[j]);
+                if (imports[i].func_count > 8) printf(" ...");
+                putchar('\n');
+            }
+        }
+
+        if (export_count || export_module) {
+            printf("PE exports (%zu)", export_count);
+            if (export_module && export_module[0])
+                printf(" from %s", export_module);
+            printf(":\n");
+            for (size_t i = 0; i < export_count && i < 16; ++i)
+                printf("  ord=%u rva=0x%x %s\n",
+                       (unsigned)exports[i].ordinal, exports[i].rva,
+                       exports[i].name ? exports[i].name : "(unnamed)");
+            if (export_count > 16) printf("  ...\n");
+        }
+
 #ifdef WITH_CAPSTONE
         if (disasm_ok)
             printf("\nDisassembly (first %d bytes):\n%s\n", DISASM_LEN, disbuf);
@@ -261,6 +323,9 @@ int main(int argc, char **argv) {
         free(iocs);
     }
     free(yara_report);
+
+    free_pe_imports(imports, import_dlls);
+    free_pe_exports(export_module, exports, export_count);
 
     free(wins);
     free(elf_secs);

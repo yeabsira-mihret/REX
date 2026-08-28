@@ -29,6 +29,57 @@ The goal of REX is to help analysts spend less time collecting basic information
 
 ---
 
+## What's New in 2.1.1
+
+A maintenance release focused on correctness and repo hygiene.
+
+- **Bug fixes**
+  - `PeExports` JSON object is now properly closed (`...Entries:[...]}`); the
+    previous missing brace produced malformed JSON for PE files with exports.
+  - Empty / zero-byte inputs no longer emit garbage XOR candidates (e.g. a
+    random `key` with an impossibly large `offset`); the XOR analyzer now
+    returns zero candidates for empty files and checks its allocations.
+  - Removed a duplicate `XOR_TOP` macro definition in `include/rex.h` that
+    caused a compiler redefinition warning.
+  - Suppressed the `-Wunused-parameter` warning for `detect_obfuscation`'s
+    `data` argument (heuristics rely on `size`/counts only).
+  - The regression suite's JSON schema now accepts `0..5` XOR candidates
+    (instead of demanding exactly five), so tools reporting no candidates
+    for pathological inputs validate cleanly.
+
+- **Repo hygiene**
+  - Removed temporary diagnostic/probe artifacts (`.buildlog.txt`,
+    `.cap_empty.*`, `.shell_probe*`, `.smoke_*`, `.toolchain_probe.txt`,
+    `_diag_hello.c`, `tests/_diag_launch.py`, ...) that had accumulated
+    during Windows toolchain debugging.
+  - `.gitignore` no longer blanket-ignores `run_tests.py` / `make_samples.py`
+    (they are tracked test infrastructure) or the `rex_core_bin` diagnostic.
+
+---
+
+## What's New in 2.1.0
+
+- **PE import/export table parsing**
+  - `rex_core --json` now emits `PeImports` (`Dll` + `Functions`, with
+    ordinal-only thunks rendered as `#N`) and `PeExports` (`Module`, `Count`,
+    named entries carrying `Ordinal` and `Rva`).
+  - Human output lists imports per DLL and exported symbols (bounded).
+
+- **YARA per-string match offsets** (`make YARA=1`)
+  - Native scans render every matched string with its byte offset and length:
+    `$a @ 0xf000 (64 bytes)`, capped per rule to keep reports small.
+
+- **XOR decode preview tuning**
+  - Candidate previews select the longest contiguous printable run inside the
+    analysis window instead of bailing at the first non-printable byte, and
+    files smaller than the analysis window are now processed correctly.
+
+- **HTML report generation**
+  - `python3 rex.py sample.bin --html report.html` produces a standalone,
+    escaping-safe report page; the GUI has a "Save HTML" button.
+
+---
+
 ## What’s New in 2.0.0
 
 - **Obfuscation / encryption heuristics (probabilistic)**
@@ -288,6 +339,12 @@ Save report:
 python3 rex.py sample.bin --json -o report.json
 ```
 
+Generate standalone HTML report (escaping-safe):
+
+```bash
+python3 rex.py sample.bin --html report.html
+```
+
 ---
 
 ## Analysis Workflow
@@ -324,11 +381,12 @@ Planned features:
 
 - [ ] Improved PE parser
 - [ ] Improved ELF parser
-- [ ] Import/export analysis
+- [x] Import/export analysis *(PE directories landed in 2.1.0; ELF dynamic
+        symbols remain on the backlog)*
 - [ ] Function identification
 - [ ] Embedded file detection
 - [x] Improved YARA engine *(native libyara scanning shipped in 2.0.0; PE/ELF hardening also landed — see CHANGELOG)*
-- [ ] HTML report generation
+- [x] HTML report generation *(shipped in 2.1.0 via `rex.py --html`)*
 - [ ] Interactive GUI dashboard
 
 ---
@@ -403,7 +461,7 @@ GitHub: [https://github.com/yeabsira-mihret](https://github.com/yeabsira-mihret)
 Built for learning, research, and the future of reverse engineering.
 </p>
 
-![Version](https://img.shields.io/badge/version-2.0.0-blue)
+![Version](https://img.shields.io/badge/version-2.1.1-blue)
 
 ![Build](https://github.com/yeabsira-mihret/REX/actions/workflows/build.yml/badge.svg)
 

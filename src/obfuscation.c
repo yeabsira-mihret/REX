@@ -39,6 +39,7 @@ ObfResult detect_obfuscation(const unsigned char *data, size_t size,
     memset(&r, 0, sizeof(r));
     strncpy(r.type, "Unknown", sizeof(r.type) - 1);
     r.confidence = 0.0;
+    (void)data;                                       /* heuristics use size/counts only */
 
     /* Heuristics based on strings + entropy + XOR candidate existence */
     if (size == 0) {

@@ -9,7 +9,7 @@
 #define REX_H
 
 /* Project version (single source of truth for rex_core output). */
-#define REX_VERSION "2.0.0"
+#define REX_VERSION "2.1.1"
 
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -22,7 +22,11 @@
 #include <openssl/sha.h>
 #include <inttypes.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include "elf_types_win32.h"      /* <elf.h> is unavailable on MinGW hosts */
+#else
 #include <elf.h>
+#endif
 #include "pe.h"
 #ifdef WITH_CAPSTONE
 #include <capstone/capstone.h>
@@ -38,6 +42,12 @@
 #define MAX_JSON_STRINGS 200
 #define MAX_JSON_UTF16 100
 #define XOR_TOP 5
+#define XOR_PREVIEW_MAX 64          /* characters kept in XorCand.preview    */
+
+/* PE import/export table walking limits (also harden fuzzing) */
+#define MAX_PE_IMPORT_DLLS 64       /* imported DLLs walked                  */
+#define MAX_PE_IMPORT_FUNCS 128     /* per-DLL import entries                */
+#define MAX_PE_EXPORTS 512          /* exported names                        */
 
 /* Indicator-of-interest extraction */
 #define MAX_JSON_INDICATORS 100     /* cap on emitted Indicators entries   */
@@ -51,7 +61,20 @@
 typedef struct { size_t offset; double entropy; } EntWindow;
 typedef struct { char name[128]; uint64_t size; uint64_t offset; } ElfSection;
 typedef struct { char name[9]; uint32_t raw_size; uint32_t raw_ptr; } PeSection;
-typedef struct { unsigned int key; int score; size_t offset; char preview[128]; } XorCand;
+typedef struct { unsigned int key; int score; size_t offset; char preview[XOR_PREVIEW_MAX + 1]; } XorCand;
+
+/* PE import/export records (populated by parse_pe_imports/parse_pe_exports) */
+typedef struct {
+    char    dll[80];        /* imported module name (NUL-terminated)      */
+    char  **funcs;          /* heap array of function-name strings        */
+    size_t  func_count;     /* number of entries in funcs                 */
+} PeImportDll;
+
+typedef struct {
+    char    *name;          /* exported symbol name (heap, may be NULL)   */
+    uint16_t ordinal;       /* adjusted ordinal (base included)           */
+    uint32_t rva;           /* address (RVA) of the exported function     */
+} PeExport;
 
 /* Function declarations */
 unsigned char *read_file(const char *path, size_t *out_size);
@@ -76,6 +99,20 @@ void detect_type(const unsigned char *data, size_t size, char *type, char *detai
 
 size_t parse_elf_sections(const unsigned char *data, size_t size, ElfSection **out);
 size_t parse_pe_sections(const unsigned char *data, size_t size, PeSection **out);
+
+/* Walk the PE import directory. Returns the number of imported DLLs stored
+ * in *out (NULL on rejection/OOM; caller frees with free_pe_imports).
+ * Bounded by MAX_PE_IMPORT_DLLS / MAX_PE_IMPORT_FUNCS. Ordinal-only thunks
+ * are reported as "#<ordinal>" strings. */
+size_t parse_pe_imports(const unsigned char *data, size_t size, PeImportDll **out);
+
+/* Walk the PE export directory. On success stores the module self-name in
+ * *out_module (may be NULL if unnamed) and the by-name export list in *out;
+ * returns the entry count (callers free with free_pe_exports). */
+size_t parse_pe_exports(const unsigned char *data, size_t size,
+                        char **out_module, PeExport **out);
+void free_pe_imports(PeImportDll *arr, size_t count);
+void free_pe_exports(char *module, PeExport *arr, size_t count);
 
 XorCand *xor_detect_top(const unsigned char *data, size_t size, size_t *out_count);
 

@@ -5,6 +5,7 @@
 import os
 import sys
 import json
+import html
 import shutil
 import subprocess
 import argparse
@@ -25,7 +26,7 @@ try:
 except Exception:
     YARA_PY_PRESENT = False
 
-__version__ = "2.0.0"
+__version__ = "2.1.1"
 
 REX_CORE_BIN = "./rex_core"
 
@@ -111,6 +112,159 @@ def print_pretty_summary(j):
         print(j["yara"] if isinstance(j["yara"], str) else json.dumps(j["yara"], indent=2))
 
 
+# ====================== HTML REPORT ======================
+_CSS = """
+:root { --bg:#0e1116; --card:#161b22; --ink:#d7dde3; --muted:#8b949e;
+        --acc:#58a6ff; --warn:#f0883e; --border:#21262d; }
+* { box-sizing:border-box }
+body { margin:0; padding:24px; color:var(--ink); background:var(--bg);
+       font-family:'Segoe UI',system-ui,-apple-system,sans-serif; }
+h1 { margin:0 0 2px; font-size:24px }
+h2 { margin-top:30px; padding-bottom:6px; border-bottom:1px solid var(--border);
+     font-size:17px }
+.sub { color:var(--muted); margin-bottom:18px }
+.card { background:var(--card); border:1px solid var(--border);
+        border-radius:10px; padding:16px 18px; margin:14px 0 }
+.meta { display:flex; flex-wrap:wrap; gap:20px }
+.meta > div { min-width:190px }
+.meta b { display:block; color:var(--muted); font-size:11px;
+          letter-spacing:.07em; text-transform:uppercase }
+table { width:100%; border-collapse:collapse; font-size:13px }
+th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--border);
+         vertical-align:top }
+th { color:var(--muted) }
+pre { background:#0b0f14; border:1px solid var(--border); padding:12px;
+      overflow:auto; border-radius:8px;
+      font-family:Consolas,'Cascadia Mono',monospace; font-size:12px }
+code { font-family:Consolas,'Cascadia Mono',monospace; font-size:12px }
+.badge { display:inline-block; margin:2px 6px 2px 0; padding:2px 10px;
+         border-radius:999px; background:#12233b; color:var(--acc);
+         font-size:12px }
+.badge.warn { background:#3a2312; color:var(--warn) }
+ul.signals { margin:4px 0; padding-left:18px }
+details summary { cursor:pointer; color:var(--acc) }
+.muted { color:var(--muted) }
+"""
+
+
+def _hx(value):
+    """HTML-escape anything that came out of an untrusted analysis."""
+    return "" if value is None else html.escape(str(value))
+
+
+def _table(headers, rows):
+    if not rows:
+        return '<p class="muted">No entries.</p>'
+    head = "".join(f"<th>{_hx(h)}</th>" for h in headers)
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>"
+                   for r in rows)
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def build_html_report(report_json):
+    """Render a merged REX JSON report as a standalone HTML document.
+
+    Every dynamic value passes through html.escape(): extracted strings,
+    indicators and section names originate from untrusted binaries.
+    """
+    j = report_json or {}
+    obf_type = _hx(j.get("ObfuscationType"))
+    obf_conf = j.get("ObfuscationConfidence")
+    conf_txt = (f"{float(obf_conf):.0%}"
+                if isinstance(obf_conf, (int, float)) else "-")
+
+    ind_rows = [str(s) for s in (j.get("Indicators") or [])]
+    xor_rows = []
+    for c in (j.get("XorCandidates") or []):
+        key = c.get("key")
+        xor_rows.append(
+            [f"0x{int(key):02x}" if isinstance(key, int) else _hx(key),
+             _hx(c.get("score")), _hx(c.get("offset")),
+             f"<code>{_hx(c.get('preview'))}</code>"])
+
+    imp_rows = [[f"<code>{_hx(d.get('Dll'))}</code>",
+                 _hx(", ".join(d.get("Functions") or []))]
+                for d in (j.get("PeImports") or [])]
+
+    exp_obj = j.get("PeExports") or {}
+    exp_rows = [[_hx(e.get("Name")), _hx(e.get("Ordinal")), _hx(e.get("Rva"))]
+                for e in (exp_obj.get("Entries") or [])]
+    mod = _hx(exp_obj.get("Module"))
+
+    psec_rows = [[_hx(s.get("name")), _hx(s.get("raw_size")),
+                  _hx(s.get("raw_ptr"))] for s in (j.get("PeSections") or [])]
+    esec_rows = [[_hx(s.get("name")), _hx(s.get("size")),
+                  _hx(s.get("offset"))] for s in (j.get("ElfSections") or [])]
+
+    disasm = j.get("Disassembly")
+    yara = j.get("yara", j.get("Yara"))
+    yara_block = ""
+    if yara:
+        yara_text = (yara if isinstance(yara, str)
+                     else json.dumps(yara, indent=2))
+        yara_block = (f"<h2>YARA</h2><div class='card'>"
+                      f"<pre>{_hx(yara_text)}</pre></div>")
+    sig_html = "".join(f'<span class="badge warn">{_hx(s)}</span>'
+                       for s in (j.get("ObfuscationSignals") or []))
+    raw_json = json.dumps(j, indent=2, default=str)
+
+    parts = [
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">',
+        f"<title>REX Report - "
+        f"{_hx(os.path.basename(str(j.get('File', ''))))}</title>",
+        f"<style>{_CSS}</style>\n</head>\n<body>",
+        "<h1>REX Analysis Report</h1>",
+        f"<div class=\"sub\">Generated by REX v{_hx(__version__)} - "
+        "static heuristics only, verify manually.</div>",
+
+        "<div class=\"card\"><div class=\"meta\">"
+        f"<div><b>File</b>{_hx(j.get('File'))}</div>"
+        f"<div><b>Type</b>{_hx(j.get('Type'))} {_hx(j.get('TypeDetail') or '')}"
+        "</div>"
+        f"<div><b>Size</b>{_hx(j.get('Size'))} bytes</div>"
+        f"<div><b>Entropy</b>{_hx(j.get('Entropy'))}</div>"
+        "</div>"
+        "<p style=\"margin-bottom:0\"><b>SHA256</b><br>"
+        f"<code>{_hx(j.get('SHA256'))}</code></p></div>",
+
+        f"<h2>Obfuscation heuristics</h2><div class=\"card\">{obf_type}"
+        f" &mdash; confidence <strong>{conf_txt}</strong><br>"
+        f"{sig_html or '<span class=muted>none</span>'}</div>",
+
+        f"<h2>Indicators ({len(ind_rows)})</h2><div class=\"card\">"
+        + "".join(f'<span class="badge">{_hx(x)}</span>' for x in ind_rows[:60])
+        + ('' if len(ind_rows) <= 60 else
+           f"<p class=\"muted\">...and {len(ind_rows) - 60} more "
+           "(see JSON).</p>")
+        + "</div>",
+
+        "<h2>XOR candidates</h2><div class=\"card\">"
+        + _table(["Key", "Score", "Offset", "Preview"], xor_rows) + "</div>",
+
+        f"<h2>PE imports ({len(imp_rows)} modules)</h2>"
+        "<div class=\"card\">"
+        + _table(["DLL", "Functions"], imp_rows) + "</div>",
+
+        (f"<h2>PE exports{f' of {mod}' if mod else ''} "
+         f"({len(exp_rows)} names)</h2><div class=\"card\">"
+         + _table(["Name", "Ordinal", "RVA"], exp_rows) + "</div>"),
+
+        "<h2>PE sections</h2><div class=\"card\">"
+        + _table(["Name", "Raw size", "Raw ptr"], psec_rows) + "</div>",
+        "<h2>ELF sections</h2><div class=\"card\">"
+        + _table(["Name", "Size", "Offset"], esec_rows) + "</div>",
+        yara_block,
+        ("" if not disasm else
+         "<h2>Disassembly (entry region)</h2><div class=\"card\">"
+         f"<pre>{_hx(disasm)}</pre></div>"),
+
+        "<details><summary>Full JSON report</summary>"
+        f"<pre>{_hx(raw_json)}</pre></details>",
+        "\n</body>\n</html>\n",
+    ]
+    return "\n".join(parts)
+
+
 # ====================== GUI ======================
 def start_gui():
     if not TK_AVAILABLE:
@@ -148,6 +302,24 @@ def start_gui():
         with open(out, "w") as f:
             json.dump(save_report.last_json, f, indent=2)
         messagebox.showinfo("Saved", f"Report saved to {out}")
+
+    def save_html_report():
+        j = getattr(save_report, "last_json", None)
+        if j is None:
+            messagebox.showinfo("Save HTML report", "Run an analysis first.")
+            return
+        out = filedialog.asksaveasfilename(defaultextension=".html",
+                                           filetypes=[("HTML", "*.html")])
+        if not out:
+            return
+        try:
+            page = build_html_report(j)
+        except Exception as exc:
+            messagebox.showerror("HTML report error", str(exc))
+            return
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(page)
+        messagebox.showinfo("Saved", f"HTML report saved to {out}")
 
     def run_analysis():
         path = file_var.get().strip()
@@ -252,6 +424,7 @@ def start_gui():
     ttk.Entry(top, textvariable=yara_var, width=35).pack(side="left", padx=4)
     ttk.Button(top, text="Run Analysis", command=run_analysis).pack(side="left", padx=8)
     ttk.Button(top, text="Save Report", command=save_report).pack(side="left", padx=4)
+    ttk.Button(top, text="Save HTML", command=save_html_report).pack(side="left", padx=4)
 
     # Center area
     center = ttk.Panedwindow(app, orient="horizontal")
@@ -283,6 +456,8 @@ def cli_main(argv):
     ap.add_argument("--json", action="store_true", help="print JSON to stdout")
     ap.add_argument("--yara", help="yara rules file")
     ap.add_argument("-o", "--out", help="write report to JSON file")
+    ap.add_argument("--html", metavar="PATH",
+                    help="write a standalone HTML report to PATH")
     ap.add_argument("--gui", action="store_true", help="start GUI")
     ap.add_argument("--version", action="version",
                     version=f"rex.py {__version__}")
@@ -320,6 +495,16 @@ def cli_main(argv):
         with open(args.out, "w") as f:
             json.dump(merged, f, indent=2)
         print(f"[+] Report saved to {args.out}")
+
+    if args.html:
+        try:
+            page = build_html_report(merged)
+            with open(args.html, "w", encoding="utf-8") as f:
+                f.write(page)
+            print(f"[+] HTML report saved to {args.html}")
+        except Exception as e:
+            print("Error writing HTML report:", e, file=sys.stderr)
+            return 4
 
     if args.json and not args.out:
         print(json.dumps(merged, indent=2))

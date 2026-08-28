@@ -27,4 +27,22 @@ Thumbs.db
 venv/
 .env
 
-TODO.md
+# Diagnostic / probe / dotfiles in repo root (temporary debugging artifacts)
+.diag_*
+.probe_*
+.capture_*
+.stage*
+.stagetest*
+.test_*
+.build_*
+.exe_check.*
+.ro_*
+.libcrypto*.dll
+*.dll
+*.exe
+*.bat
+*.obj
+._*
+# Keep TODO.md tracked (remove this if you want it ignored)
+#!TODO.md
+

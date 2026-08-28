@@ -54,6 +54,16 @@ install:
 # For development
 rebuild: clean all
 
+# Windows (MSYS2/MinGW) convenience build.
+#
+# Prefer DYNAMIC OpenSSL linking on Windows: with some mingw64 toolchains,
+# `-static -lcrypto` produces an image the Windows loader rejects with
+# ERROR_FILE_CORRUPT (WinError 1392 / "cannot execute") even though ordinary
+# static binaries work fine. Linking against the import library and shipping
+# C:/msys64/mingw64/bin/libcrypto-3-x64.dll beside rex_core.exe is reliable.
+winbuild:
+	$(CC) $(CFLAGS) $(SRC) -o rex_core.exe -LC:/msys64/mingw64/lib -lcrypto -lm
+
 # Run the regression/smoke test suite (requires python3)
 test: all
 	python3 tests/run_tests.py
