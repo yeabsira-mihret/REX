@@ -26,7 +26,7 @@ try:
 except Exception:
     YARA_PY_PRESENT = False
 
-__version__ = "2.1.1"
+__version__ = "2.1.2"
 
 REX_CORE_BIN = "./rex_core"
 
@@ -267,6 +267,21 @@ def build_html_report(report_json):
 
 # ====================== GUI ======================
 def start_gui():
+    """Launch the redesigned v2.1.2 dashboard (rex_gui.py); fall back to the
+    legacy Tk viewer if the new module cannot be loaded."""
+    if not TK_AVAILABLE:
+        print("Tkinter not available. Install python3-tk")
+        return
+    try:
+        import rex_gui
+    except Exception as exc:
+        print("rex_gui unavailable, falling back to legacy GUI:", exc)
+        _start_gui_legacy()
+        return
+    rex_gui.start_gui()
+
+
+def _start_gui_legacy():
     if not TK_AVAILABLE:
         print("Tkinter not available. Install python3-tk")
         return

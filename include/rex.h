@@ -9,7 +9,7 @@
 #define REX_H
 
 /* Project version (single source of truth for rex_core output). */
-#define REX_VERSION "2.1.1"
+#define REX_VERSION "2.1.2"
 
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -57,6 +57,16 @@
 #define DISASM_LEN 256              /* bytes fed to Capstone              */
 #define DISASM_BUF 16384            /* rendered-text buffer size          */
 
+/* ELF symbol table walking limits */
+#define MAX_ELF_SYMBOLS 1024        /* max symbols emitted                */
+
+/* Embedded file carving limits */
+#define MAX_EMBEDDED_FILES 32       /* max embedded blobs reported        */
+#define CARVE_MIN_SIZE 64           /* minimum blob size to report        */
+
+/* Function identification limits */
+#define MAX_FUNCTION_HINTS 512      /* max function hints emitted         */
+
 /* Types */
 typedef struct { size_t offset; double entropy; } EntWindow;
 typedef struct { char name[128]; uint64_t size; uint64_t offset; } ElfSection;
@@ -75,6 +85,34 @@ typedef struct {
     uint16_t ordinal;       /* adjusted ordinal (base included)           */
     uint32_t rva;           /* address (RVA) of the exported function     */
 } PeExport;
+
+/* ELF dynamic symbol record (populated by parse_elf_symbols) */
+typedef struct {
+    char     name[256];     /* symbol name (NUL-terminated)               */
+    uint64_t value;         /* symbol value/address                       */
+    uint64_t size;          /* symbol size in bytes                       */
+    unsigned char binding;  /* STB_LOCAL/GLOBAL/WEAK                      */
+    unsigned char type;     /* STT_NOTYPE/OBJECT/FUNC/SECTION/FILE        */
+    uint16_t    shndx;      /* section index                              */
+} ElfSymbol;
+
+/* Embedded file/blob carving record (populated by carve_embedded_files) */
+typedef struct {
+    size_t   offset;        /* file offset where blob starts              */
+    size_t   size;          /* detected blob size in bytes                */
+    double   entropy;       /* Shannon entropy of the blob                */
+    char     type[64];      /* detected type (PE/ELF/ZIP/PDF/PNG/etc)    */
+    char     description[128]; /* human-readable description              */
+} EmbeddedFile;
+
+/* Function identification hint (populated by identify_functions) */
+typedef struct {
+    uint64_t offset;        /* file offset of detected function start     */
+    size_t   size;          /* estimated size in bytes (0 = unknown)      */
+    double   confidence;    /* 0..1 confidence score                      */
+    char     type[32];      /* "prologue", "call-ref", etc.               */
+    char     arch[16];      /* "x86", "x64"                               */
+} FunctionHint;
 
 /* Function declarations */
 unsigned char *read_file(const char *path, size_t *out_size);
@@ -115,6 +153,25 @@ void free_pe_imports(PeImportDll *arr, size_t count);
 void free_pe_exports(char *module, PeExport *arr, size_t count);
 
 XorCand *xor_detect_top(const unsigned char *data, size_t size, size_t *out_count);
+
+/* Parse ELF symbol table (.symtab + associated strtab). Returns symbol count
+ * stored in *out (NULL on rejection/OOM; caller frees with free_elf_symbols).
+ * Bounded by MAX_ELF_SYMBOLS. Only ELF64 LSB binaries are parsed. */
+size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out);
+void free_elf_symbols(ElfSymbol *arr, size_t count);
+
+/* Carve embedded files/blobs from high-entropy windows. Detects nested PE/ELF,
+ * ZIP, PDF, PNG, JPEG, GIF by magic bytes. Returns count stored in *out
+ * (NULL on OOM; caller frees with free_embedded_files). */
+size_t carve_embedded_files(const unsigned char *data, size_t size,
+                            EmbeddedFile **out);
+void free_embedded_files(EmbeddedFile *arr, size_t count);
+
+/* Identify function boundaries via prologue scanning (x86/x64). Returns hint
+ * count stored in *out (NULL on OOM; caller frees with free_function_hints). */
+size_t identify_functions(const unsigned char *data, size_t size,
+                          const char *ftype, FunctionHint **out);
+void free_function_hints(FunctionHint *arr, size_t count);
 
 /* Obfuscation / encryption type heuristic detection (probabilistic) */
 typedef struct {

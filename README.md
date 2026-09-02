@@ -29,6 +29,35 @@ The goal of REX is to help analysts spend less time collecting basic information
 
 ---
 
+## What's New in 2.1.2
+
+A UI/design release: the Tkinter GUI was redesigned into a modern dark
+dashboard (`rex_gui.py`). The legacy viewer stays available as a fallback.
+
+- **Modern dark theme** — palette matches the HTML report; custom ttk/"clam"
+  style, treeviews, scrollbars, progressbar and notebook all themed.
+- **Tabbed interface** — Overview / Strings / Tables / YARA / Raw JSON
+  (`ttk.Notebook`) replaces the single tree+text split.
+- **Visual data** — entropy grade bar (LOW/MED/HIGH color-coded), obfuscation
+  confidence meter, file-type badge (PE/ELF/unknown) on the file card.
+- **Progress + live status** — indeterminate progress bar and animated spinner
+  while `rex_core`/YARA run, plus status-bar messages and toasts.
+- **Rich tables** — sortable columns, per-table search/filter (Strings),
+  copy-on-right-click, double-click-to-copy, and a global "Copy" toolbar button.
+- **File-info dashboard** — card layout showing file, type badge, SHA256 with a
+  copy button, size, string/indicator counts and obfuscation verdict.
+- **Recent files** — persisted (JSON in `~/.config/rex_recent.json`) with a
+  "Recent" toolbar menu and quick re-open.
+- **Toolbar + shortcuts** — grouped, icon-labeled buttons; F3 (focus),
+  F4 (open), F5 / Ctrl+R (analyze), Ctrl+S (save JSON), Ctrl+H (save HTML),
+  Ctrl+C (copy), Ctrl+W (close).
+
+### Fixed
+
+N/A (UI-only release).
+
+---
+
 ## What's New in 2.1.1
 
 A maintenance release focused on correctness and repo hygiene.
@@ -245,7 +274,8 @@ REX/
 │   ├── make_samples.py # deterministic synthetic sample generator
 │   └── run_tests.py    # regression/smoke harness (`make test`)
 ├── docs/
-├── rex.py
+├── rex.py              # CLI + HTML report + GUI launcher
+├── rex_gui.py          # redesigned dark dashboard (v2.1.2 GUI)
 ├── Makefile
 └── README.md
 ```
@@ -461,7 +491,7 @@ GitHub: [https://github.com/yeabsira-mihret](https://github.com/yeabsira-mihret)
 Built for learning, research, and the future of reverse engineering.
 </p>
 
-![Version](https://img.shields.io/badge/version-2.1.1-blue)
+![Version](https://img.shields.io/badge/version-2.1.2-blue)
 
 ![Build](https://github.com/yeabsira-mihret/REX/actions/workflows/build.yml/badge.svg)
 

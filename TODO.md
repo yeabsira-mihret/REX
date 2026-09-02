@@ -43,6 +43,16 @@
     - [x] HTML report generation (`rex.py --html`, GUI "Save HTML")
     - [x] Import/export table parsing (PE import directory + export
           directory -> `PeImports` / `PeExports` JSON + human output)
+- [x] Release v2.1.2 (2026-09-02): GUI redesign (all 8 design ideas)
+  - [x] Modern dark theme (ttk/clam, palette matches HTML report)
+  - [x] Tabbed interface (Overview / Strings / Tables / YARA / Raw JSON)
+  - [x] Visual data: entropy + confidence meters, file-type badge
+  - [x] Progress bar + animated spinner + status toasts
+  - [x] Sortable / searchable / copyable tables
+  - [x] File-info dashboard card with copyable SHA256
+  - [x] Recent files (persisted JSON + toolbar menu)
+  - [x] Icon-labeled toolbar + keyboard shortcuts
+  - [x] Old viewer kept as `_start_gui_legacy()` fallback
 - [x] Release v2.1.1 (2026-08-28): bugfix + cleanup pass
   - [x] Fixed malformed `PeExports` JSON (missing closing brace)
   - [x] Empty/zero-byte inputs no longer emit garbage XOR candidates

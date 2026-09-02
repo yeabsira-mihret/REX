@@ -5,6 +5,39 @@ All notable changes to REX are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.2] - 2026-09-02
+
+UI/design release. The Tkinter GUI was rebuilt as a modern dark dashboard in
+`rex_gui.py`; the old viewer is retained as a fallback behind `start_gui()`.
+
+### Added
+
+- **Modern dark theme** matching the HTML report palette (custom ttk/"clam"
+  styling for frames, labels, buttons, entries, treeviews, notebook, progress
+  bar and scrollbars).
+- **Tabbed interface** (`ttk.Notebook`): Overview, Strings, Tables (XOR / PE
+  sections / ELF sections / PE imports / PE exports), YARA and Raw JSON tabs.
+- **Visual data overview**: color-coded entropy grade bar, obfuscation
+  confidence meter, and a PE/ELF/data-badge on the file card.
+- **Progress + live status**: indeterminate progress bar, animated spinner
+  while analysis runs, status-bar updates and transient status toasts.
+- **Rich, searchable tables**: sortable column headings, live filter box on
+  Strings, right-click / double-click copy, and a toolbar "Copy" button.
+- **File-info dashboard**: card-based layout with file name/type badge, copyable
+  SHA256, human-readable size, string & indicator counts, obfuscation verdict.
+- **Recent files**: persisted to `~/.config/rex_recent.json`, exposed through a
+  "Recent" toolbar menu with quick re-open and a clear action.
+- **Toolbar with shortcuts**: icon-labeled grouped buttons plus keyboard
+  bindings (F3 focus, F4 open, F5 / Ctrl+R analyze, Ctrl+S save JSON,
+  Ctrl+H save HTML, Ctrl+C copy, Ctrl+W close).
+
+### Changed
+
+- `rex.py --gui` (and bare `rex.py`) now launches the new dashboard; the
+  previous two-pane viewer is preserved as `_start_gui_legacy()` fallback.
+- Version string bumped to `2.1.2` in `rex.py`, `include/rex.h`,
+  README badge, HTML report footer and GUI title.
+
 ## [2.1.1] - 2026-08-28
 
 Maintenance / bug-fix release.
