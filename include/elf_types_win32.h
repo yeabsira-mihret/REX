@@ -51,4 +51,39 @@ typedef struct {
     Elf64_Xword  sh_entsize;
 } Elf64_Shdr;
 
+/* ELF symbol table entry */
+typedef struct {
+    uint32_t     st_name;
+    unsigned char st_info;
+    unsigned char st_other;
+    uint16_t     st_shndx;
+    Elf64_Addr   st_value;
+    Elf64_Xword  st_size;
+} Elf64_Sym;
+
+/* Symbol binding/type macros */
+#define ELF64_ST_BIND(info)    ((info) >> 4)
+#define ELF64_ST_TYPE(info)    ((info) & 0xf)
+#define ELF64_ST_INFO(bind, type) (((bind) << 4) + ((type) & 0xf))
+
+/* Symbol bindings */
+#define STB_LOCAL  0
+#define STB_GLOBAL 1
+#define STB_WEAK   2
+
+/* Symbol types */
+#define STT_NOTYPE  0
+#define STT_OBJECT  1
+#define STT_FUNC    2
+#define STT_SECTION 3
+#define STT_FILE    4
+
+/* Special section indices */
+#define SHN_UNDEF  0
+#define SHN_ABS    0xfff1
+
+/* Section types */
+#define SHT_SYMTAB 2
+#define SHT_STRTAB 3
+
 #endif /* REX_WIN_ELF_TYPES_H */
