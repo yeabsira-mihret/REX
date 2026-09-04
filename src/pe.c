@@ -261,7 +261,6 @@ size_t parse_pe_exports(const unsigned char *data, size_t size,
                 arr[n].name    = sname;                       /* may be NULL       */
         arr[n].ordinal = (uint16_t)(ord_base + idx);
         arr[n].rva     = frva;
-        ++n;                                         /* advance to next slot */
     }
 
     if (out_module) *out_module = module;

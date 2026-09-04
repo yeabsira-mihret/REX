@@ -230,6 +230,17 @@ def _rand_bytes(rng, n):
     return bytes(rng.randrange(256) for _ in range(n))
 
 
+# Printable ASCII range is excluded so the "high entropy -> packed/encrypted"
+# sample is also genuinely string-free (extract_ascii requires printable runs
+# of >= MIN_STR_LEN). Uniform over the 161 non-printable byte values keeps the
+# entropy at log2(161) ~= 7.33, comfortably above the 7.2 heuristic threshold.
+_NONPRINT = tuple(b for b in range(256) if not (0x20 <= b <= 0x7E))
+
+
+def _rand_bytes_np(rng, n):
+    return bytes(rng.choice(_NONPRINT) for _ in range(n))
+
+
 def build_all(outdir=None):
     outdir = outdir or os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                     "samples")
@@ -244,7 +255,7 @@ def build_all(outdir=None):
         "zipish.zip": b"PK\x03\x04" + _rand_bytes(rng, 512),
         "doc.pdf": b"%PDF-1.7\n% synthetic test document\n%%EOF\n",
         "script.sh": b"#!/bin/sh\necho hello from rex test\n",
-        "randpack.bin": _rand_bytes(rng, 6144),           # high entropy
+        "randpack.bin": _rand_bytes_np(rng, 6144),      # high entropy + string-free
         "xor_payload.bin": build_xor_payload(),
 
         # Malformed inputs: parsers must reject them gracefully (no crash).
