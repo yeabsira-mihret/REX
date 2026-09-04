@@ -20,7 +20,10 @@ SRC = src/main.c \
       src/obfuscation.c \
       src/json.c \
       src/yara_scan.c \
-      src/disasm.c
+      src/disasm.c \
+      src/elf_symbols.c \
+      src/carve.c \
+      src/functions.c
 
 
 # Enable optional features

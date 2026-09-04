@@ -97,6 +97,18 @@ int main(int argc, char **argv) {
     size_t import_dlls  = parse_pe_imports(data, size, &imports);
     size_t export_count = parse_pe_exports(data, size, &export_module, &exports);
 
+    /* ELF symbol table parsing (v2.2.0). */
+    ElfSymbol *symbols = NULL;
+    size_t symbol_count = parse_elf_symbols(data, size, &symbols);
+
+    /* Embedded file carving (v2.2.0). */
+    EmbeddedFile *embedded = NULL;
+    size_t embedded_count = carve_embedded_files(data, size, &embedded);
+
+    /* Function identification (v2.2.0). */
+    FunctionHint *funcs = NULL;
+    size_t func_count = identify_functions(data, size, ftype, &funcs);
+
     /* === Output === */
     if (json_flag) {
         printf("{\n");
@@ -247,6 +259,56 @@ int main(int argc, char **argv) {
             printf("}");
         }
 
+        /* ELF symbols (v2.2.0). */
+        if (symbol_count > 0) {
+            printf(",\"ElfSymbols\":[");
+            for (size_t i = 0; i < symbol_count; ++i) {
+                const char *bstr = "LOCAL";
+                if (symbols[i].binding == STB_GLOBAL) bstr = "GLOBAL";
+                else if (symbols[i].binding == STB_WEAK) bstr = "WEAK";
+                const char *tstr = "NOTYPE";
+                if (symbols[i].type == STT_FUNC) tstr = "FUNC";
+                else if (symbols[i].type == STT_OBJECT) tstr = "OBJECT";
+                else if (symbols[i].type == STT_SECTION) tstr = "SECTION";
+                else if (symbols[i].type == STT_FILE) tstr = "FILE";
+                printf("%s{\"name\":", i ? "," : "");
+                json_escape_and_print(symbols[i].name);
+                printf(",\"value\":%" PRIu64 ",\"size\":%" PRIu64
+                       ",\"binding\":\"%s\",\"type\":\"%s\",\"shndx\":%u}",
+                       symbols[i].value, symbols[i].size, bstr, tstr,
+                       symbols[i].shndx);
+            }
+            printf("]");
+        }
+
+        /* Embedded files (v2.2.0). */
+        if (embedded_count > 0) {
+            printf(",\"EmbeddedFiles\":[");
+            for (size_t i = 0; i < embedded_count; ++i) {
+                printf("%s{\"offset\":%zu,\"size\":%zu,\"type\":",
+                       i ? "," : "", embedded[i].offset, embedded[i].size);
+                json_escape_and_print(embedded[i].type);
+                printf(",\"description\":");
+                json_escape_and_print(embedded[i].description);
+                printf("}");
+            }
+            printf("]");
+        }
+
+        /* Function hints (v2.2.0). */
+        if (func_count > 0) {
+            printf(",\"FunctionHints\":[");
+            for (size_t i = 0; i < func_count; ++i) {
+                printf("%s{\"offset\":%" PRIu64 ",\"type\":",
+                       i ? "," : "", (uint64_t)funcs[i].offset);
+                json_escape_and_print(funcs[i].type);
+                printf(",\"arch\":");
+                json_escape_and_print(funcs[i].arch);
+                printf(",\"confidence\":%d}", funcs[i].confidence);
+            }
+            printf("]");
+        }
+
         printf("\n}\n");
     } else {
         printf("REX v%s - Reverse Engineering Explorer\n", REX_VERSION);
@@ -295,6 +357,37 @@ int main(int argc, char **argv) {
             if (export_count > 16) printf("  ...\n");
         }
 
+        /* ELF symbols (v2.2.0). */
+        if (symbol_count > 0) {
+            printf("\nELF symbols (%zu):\n", symbol_count);
+            for (size_t i = 0; i < symbol_count && i < 32; ++i) {
+                const char *tstr = "NOTYPE";
+                if (symbols[i].type == STT_FUNC) tstr = "FUNC";
+                else if (symbols[i].type == STT_OBJECT) tstr = "OBJECT";
+                printf("  %-32s val=0x%" PRIx64 " sz=%" PRIu64 " %s\n",
+                       symbols[i].name[0] ? symbols[i].name : "(unnamed)",
+                       symbols[i].value, symbols[i].size, tstr);
+            }
+            if (symbol_count > 32) printf("  ...\n");
+        }
+
+        /* Embedded files (v2.2.0). */
+        if (embedded_count > 0) {
+            printf("\nEmbedded files (%zu):\n", embedded_count);
+            for (size_t i = 0; i < embedded_count; ++i)
+                printf("  %s\n", embedded[i].description);
+        }
+
+        /* Function hints (v2.2.0). */
+        if (func_count > 0) {
+            printf("\nFunction hints (%zu):\n", func_count);
+            for (size_t i = 0; i < func_count && i < 32; ++i)
+                printf("  0x%08" PRIx64 "  %-10s %-4s conf=%d\n",
+                       (uint64_t)funcs[i].offset, funcs[i].type,
+                       funcs[i].arch, funcs[i].confidence);
+            if (func_count > 32) printf("  ...\n");
+        }
+
 #ifdef WITH_CAPSTONE
         if (disasm_ok)
             printf("\nDisassembly (first %d bytes):\n%s\n", DISASM_LEN, disbuf);
@@ -326,6 +419,11 @@ int main(int argc, char **argv) {
 
     free_pe_imports(imports, import_dlls);
     free_pe_exports(export_module, exports, export_count);
+
+    /* Cleanup v2.2.0 features */
+    free_elf_symbols(symbols, symbol_count);
+    free_embedded_files(embedded, embedded_count);
+    free_function_hints(funcs, func_count);
 
     free(wins);
     free(elf_secs);

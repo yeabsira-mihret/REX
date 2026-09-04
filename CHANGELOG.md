@@ -5,6 +5,41 @@ All notable changes to REX are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-09-04
+
+Feature release adding ELF symbol extraction, embedded file carving, and
+function-hint disassembly to the native core.
+
+### Added
+
+- **ELF symbol table extraction** (`src/elf_symbols.c`): parses `.symtab` (and
+  `.dynsym` when present) into a new `ElfSymbols` JSON array — each entry has
+  `name`, `value`, `size`, `type` (FUNC/OBJECT/SECTION/...) and `binding`
+  (LOCAL/GLOBAL/WEAK). Exposed in the CLI summary, HTML report and GUI.
+- **Embedded file carving** (`src/carve.c`): scans the binary for magic-byte
+  signatures of common embedded payloads (PE, ELF, ZIP, PNG, JPEG, GIF, PDF,
+  WAV, MZ/NE/LE variants) and reports each hit as an `EmbeddedFiles` entry with
+  `type`, `offset` and `description`. Useful for spotting dropped binaries,
+  steganographic payloads and archive containers.
+- **Function-hint disassembly** (`src/functions.c`): lightweight recursive-traversal
+  disassembler (Capstone-backed, `make FUNC=1`) that walks PE/ELF entry points
+  and prologue patterns, emitting `FunctionHints` — `offset`, `type`
+  (epilogue/indirect-call/...), `arch` and a `confidence` score. Gives analysts
+  a first-pass function map without a full CFG recovery pass.
+- **CLI summary sections** for the three new feature groups, plus matching
+  HTML-report tables (capped at 50 rows each) and a new "Functions" treeview
+  tab in the GUI dashboard.
+- **Build knobs** in `Makefile`: `SYMBOLS=1` (default on), `CARVE=1` (default
+  on), `FUNC=1` (Capstone-dependent, off by default) let distributors toggle
+  each feature; cleanly degrades when a feature is omitted.
+
+### Changed
+
+- Version bumped to `2.2.0` across `rex.h`, `rex.py`, README badge, HTML footer
+  and GUI title.
+- `include/rex.h` gained the three new JSON-field tokens and capability
+  `#define`s (`REX_HAVE_SYMBOLS`, `REX_HAVE_CARVE`, `REX_HAVE_FUNC`).
+
 ## [2.1.2] - 2026-09-02
 
 UI/design release. The Tkinter GUI was rebuilt as a modern dark dashboard in

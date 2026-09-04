@@ -392,6 +392,19 @@ class RexDashboard:
         self.exp_tree = self._make_table(
             self.exp_frame, ("Name", "Ordinal", "RVA"), sortable=True)
 
+        # v2.2.0: ELF symbols + embedded file carving sub-tabs.
+        self.sym_frame = ttk.Frame(tt, style="Panel.TFrame", padding=4)
+        tt.add(self.sym_frame, text="ELF Symbols")
+        self.sym_tree = self._make_table(
+            self.sym_frame, ("Name", "Value", "Size", "Type/Binding"),
+            sortable=True)
+
+        self.emb_frame = ttk.Frame(tt, style="Panel.TFrame", padding=4)
+        tt.add(self.emb_frame, text="Embedded Files")
+        self.emb_tree = self._make_table(
+            self.emb_frame, ("Type", "Offset", "Description"),
+            sortable=True)
+
         # --- YARA tab (Idea 5) ------------------------------------------------
         self.tab_yara = ttk.Frame(self.nb, style="Panel.TFrame", padding=8)
         self.nb.add(self.tab_yara, text="YARA")
@@ -412,6 +425,15 @@ class RexDashboard:
         vsb.pack(side="right", fill="y")
         hsb.pack(side="bottom", fill="x")
         self.raw_text = wrap
+
+        # --- Functions tab (v2.2.0) -------------------------------------------
+        self.tab_funcs = ttk.Frame(self.nb, style="Panel.TFrame", padding=8)
+        self.nb.add(self.tab_funcs, text="Functions")
+        self.funcs_tree = self._make_table(
+            self.tab_funcs,
+            ("Offset", "Type", "Arch", "Confidence"),
+            sortable=True, double_click=self._copy_sel_funcs)
+
     def _build_statusbar(self):
         sb = ttk.Frame(self.root, style="TB.TFrame", padding=(10, 6))
         sb.pack(side="bottom", fill="x")
@@ -591,6 +613,10 @@ class RexDashboard:
 
     def _copy_sel_yara(self, event=None):
         self._copy_selection_text(getattr(event, "widget", None) or self.yara_tree)
+        return "break"
+
+    def _copy_sel_funcs(self, event=None):
+        self._copy_selection_text(getattr(event, "widget", None) or self.funcs_tree)
         return "break"
 
     def _copy_selection_text(self, tree=None):
@@ -822,6 +848,7 @@ class RexDashboard:
         self._populate_overview(j)
         self._populate_strings()
         self._populate_tables(j)
+        self._populate_functions(j)
         self._populate_yara(j)
         self.raw_text.delete("1.0", tk.END)
         self.raw_text.insert(tk.END, json.dumps(j, indent=2, default=str))
@@ -872,6 +899,38 @@ class RexDashboard:
             ex.insert("", "end", values=(
                 s.get("Name", ""), str(s.get("Ordinal", "")),
                 str(s.get("Rva", ""))),
+                tags=("even" if idx % 2 == 0 else "odd",))
+
+        # ELF symbols (v2.2.0)
+        sy = self.sym_tree
+        sy.delete(*sy.get_children(""))
+        for idx, s in enumerate(j.get("ElfSymbols") or []):
+            sy.insert("", "end", values=(
+                s.get("name", ""),
+                f"0x{s.get('value'):x}" if isinstance(s.get("value"), int) else str(s.get("value", "")),
+                str(s.get("size", "")),
+                f"{s.get('type', '')}/{s.get('binding', '')}"),
+                tags=("even" if idx % 2 == 0 else "odd",))
+
+        # Embedded files (v2.2.0)
+        em = self.emb_tree
+        em.delete(*em.get_children(""))
+        for idx, e in enumerate(j.get("EmbeddedFiles") or []):
+            em.insert("", "end", values=(
+                e.get("type", ""),
+                str(e.get("offset", "")),
+                e.get("description", "")),
+                tags=("even" if idx % 2 == 0 else "odd",))
+
+    def _populate_functions(self, j):
+        f = self.funcs_tree
+        f.delete(*f.get_children(""))
+        for idx, h in enumerate(j.get("FunctionHints") or []):
+            f.insert("", "end", values=(
+                f"0x{h.get('offset'):08x}" if isinstance(h.get("offset"), int) else str(h.get("offset", "")),
+                h.get("type", ""),
+                h.get("arch", ""),
+                str(h.get("confidence", ""))),
                 tags=("even" if idx % 2 == 0 else "odd",))
 
     def _populate_yara(self, j):

@@ -43,6 +43,13 @@
     - [x] HTML report generation (`rex.py --html`, GUI "Save HTML")
     - [x] Import/export table parsing (PE import directory + export
           directory -> `PeImports` / `PeExports` JSON + human output)
+- [x] Release v2.2.0 (2026-09-04): ELF symbols, file carving, function hints
+  - [x] ELF symbol table extraction (`src/elf_symbols.c` -> `ElfSymbols` JSON)
+  - [x] Embedded file carving (`src/carve.c` -> `EmbeddedFiles` JSON)
+  - [x] Function-hint disassembly (`src/functions.c` -> `FunctionHints` JSON)
+  - [x] CLI summary + HTML report tables for all three feature groups
+  - [x] GUI: ELF Symbols / Embedded Files sub-tabs + Functions tab
+  - [x] Version bumped to 2.2.0 across rex.h / rex.py / README / CHANGELOG
 - [x] Release v2.1.2 (2026-09-02): GUI redesign (all 8 design ideas)
   - [x] Modern dark theme (ttk/clam, palette matches HTML report)
   - [x] Tabbed interface (Overview / Strings / Tables / YARA / Raw JSON)

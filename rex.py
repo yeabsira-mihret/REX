@@ -26,7 +26,7 @@ try:
 except Exception:
     YARA_PY_PRESENT = False
 
-__version__ = "2.1.2"
+__version__ = "2.2.0"
 
 REX_CORE_BIN = "./rex_core"
 
@@ -107,6 +107,28 @@ def print_pretty_summary(j):
         print("\nTop XOR candidates:")
         for c in j["XorCandidates"][:5]:
             print(f" key=0x{c['key']:02x} score={c['score']} offset={c['offset']} preview={c['preview']}")
+
+    # ELF symbols (v2.2.0).
+    syms = j.get("ElfSymbols") or []
+    if syms:
+        print(f"\nELF symbols ({len(syms)}):")
+        for s in syms[:10]:
+            print(f"  {s['name']:<32s} val=0x{s['value']:x} sz={s['size']} {s['type']}/{s['binding']}")
+
+    # Embedded files (v2.2.0).
+    emb = j.get("EmbeddedFiles") or []
+    if emb:
+        print(f"\nEmbedded files ({len(emb)}):")
+        for e in emb[:10]:
+            print(f"  [{e['type']}] {e['description']}")
+
+    # Function hints (v2.2.0).
+    fns = j.get("FunctionHints") or []
+    if fns:
+        print(f"\nFunction hints ({len(fns)}):")
+        for f in fns[:10]:
+            print(f"  0x{f['offset']:08x}  {f['type']:<10s} {f['arch']:<4s} conf={f['confidence']}")
+
     if j.get("yara"):
         print("\nYARA output (summary):")
         print(j["yara"] if isinstance(j["yara"], str) else json.dumps(j["yara"], indent=2))
@@ -196,6 +218,21 @@ def build_html_report(report_json):
     esec_rows = [[_hx(s.get("name")), _hx(s.get("size")),
                   _hx(s.get("offset"))] for s in (j.get("ElfSections") or [])]
 
+    # ELF symbols (v2.2.0).
+    syms = j.get("ElfSymbols") or []
+    sym_rows = [[_hx(s.get("name")), f"0x{s.get('value'):x}",
+                 _hx(s.get("size")), f"{s.get('type')}/{s.get('binding')}"]
+                for s in syms]
+
+    # Embedded files (v2.2.0).
+    emb = j.get("EmbeddedFiles") or []
+    emb_rows = [[_hx(e.get("type")), _hx(e.get("description"))] for e in emb]
+
+    # Function hints (v2.2.0).
+    fns = j.get("FunctionHints") or []
+    fn_rows = [[f"0x{f.get('offset'):08x}", _hx(f.get("type")),
+                _hx(f.get("arch")), _hx(f.get("confidence"))] for f in fns]
+
     disasm = j.get("Disassembly")
     yara = j.get("yara", j.get("Yara"))
     yara_block = ""
@@ -253,6 +290,19 @@ def build_html_report(report_json):
         + _table(["Name", "Raw size", "Raw ptr"], psec_rows) + "</div>",
         "<h2>ELF sections</h2><div class=\"card\">"
         + _table(["Name", "Size", "Offset"], esec_rows) + "</div>",
+
+        (f"<h2>ELF symbols ({len(sym_rows)})</h2><div class=\"card\">"
+         + _table(["Name", "Value", "Size", "Type/Binding"],
+                  sym_rows[:50]) + "</div>") if sym_rows else "",
+
+        (f"<h2>Embedded files ({len(emb_rows)})</h2><div class=\"card\">"
+         + _table(["Type", "Description"],
+                  emb_rows[:50]) + "</div>") if emb_rows else "",
+
+        (f"<h2>Function hints ({len(fn_rows)})</h2><div class=\"card\">"
+         + _table(["Offset", "Type", "Arch", "Confidence"],
+                  fn_rows[:50]) + "</div>") if fn_rows else "",
+
         yara_block,
         ("" if not disasm else
          "<h2>Disassembly (entry region)</h2><div class=\"card\">"

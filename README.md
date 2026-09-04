@@ -29,6 +29,24 @@ The goal of REX is to help analysts spend less time collecting basic information
 
 ---
 
+## What's New in 2.2.0
+
+A feature release adding ELF symbol extraction, embedded file carving, and
+function-hint disassembly to the native core.
+
+- **ELF symbol extraction** (`src/elf_symbols.c`) — parses `.symtab`/`.dynsym`
+  into an `ElfSymbols` JSON array (`name`, `value`, `size`, `type`, `binding`).
+- **Embedded file carving** (`src/carve.c`) — magic-byte scan for hidden
+  payloads (PE, ELF, ZIP, PNG, JPEG, GIF, PDF, WAV, MZ/NE/LE) reported as
+  `EmbeddedFiles` (`type`, `offset`, `description`).
+- **Function-hint disassembly** (`src/functions.c`, `make FUNC=1`) —
+  Capstone-backed recursive-traversal prologue walker emitting `FunctionHints`
+  (`offset`, `type`, `arch`, `confidence`).
+- **CLI / HTML / GUI** all surface the three new feature groups; build knobs
+  `SYMBOLS=1`, `CARVE=1`, `FUNC=1` let distributors toggle each feature.
+
+---
+
 ## What's New in 2.1.2
 
 A UI/design release: the Tkinter GUI was redesigned into a modern dark
