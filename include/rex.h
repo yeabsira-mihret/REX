@@ -158,6 +158,13 @@ XorCand *xor_detect_top(const unsigned char *data, size_t size, size_t *out_coun
  * stored in *out (NULL on rejection/OOM; caller frees with free_elf_symbols).
  * Bounded by MAX_ELF_SYMBOLS. Only ELF64 LSB binaries are parsed. */
 size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out);
+
+/* Parse ELF dynamic symbol table (.dynsym + associated .dynstr). Returns
+ * symbol count stored in *out (NULL on rejection/OOM; caller frees with
+ * free_elf_symbols). Bounded by MAX_ELF_SYMBOLS. Only ELF64 LSB binaries are
+ * parsed. */
+size_t parse_elf_dynamic_symbols(const unsigned char *data, size_t size,
+                                 ElfSymbol **out);
 void free_elf_symbols(ElfSymbol *arr, size_t count);
 
 /* Carve embedded files/blobs from high-entropy windows. Detects nested PE/ELF,

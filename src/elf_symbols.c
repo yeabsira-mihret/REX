@@ -5,9 +5,9 @@
  */
 
 /*
- * ELF dynamic symbol table parser (.symtab + associated strtab).
+ * ELF symbol table parsers (.symtab and .dynsym).
  *
- * Fuzzing-safety:
+ * Shared fuzzing-safety properties:
  *  - Validates EI_CLASS/EI_DATA before trusting any 64-bit layout.
  *  - Requires the exact Elf64_Shdr entry size.
  *  - All offset+span combinations are checked with subtraction form.
@@ -19,7 +19,11 @@
 
 #include "rex.h"
 
-size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out) {
+/* Shared core: walk a symbol-table section of the given type (SHT_SYMTAB or
+ * SHT_DYNSYM) and its associated string table. Returns symbol count stored in
+ * *out (NULL on rejection/OOM; caller frees with free_elf_symbols). */
+static size_t parse_elf_symbol_table(const unsigned char *data, size_t size,
+                                     uint32_t sh_type, ElfSymbol **out) {
     *out = NULL;
     if (!data || size < sizeof(Elf64_Ehdr)) return 0;
 
@@ -37,10 +41,10 @@ size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out
 
     const Elf64_Shdr *sh = (const Elf64_Shdr *)(data + tab_off);
 
-    /* Find .symtab and its associated .strtab */
+    /* Find the section matching sh_type */
     size_t symtab_idx = (size_t)-1;
     for (size_t i = 0; i < (size_t)eh->e_shnum; ++i) {
-        if (sh[i].sh_type == SHT_SYMTAB) {
+        if (sh[i].sh_type == sh_type) {
             symtab_idx = i;
             break;
         }
@@ -91,6 +95,15 @@ size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out
 
     *out = arr;
     return sym_count;
+}
+
+size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out) {
+    return parse_elf_symbol_table(data, size, SHT_SYMTAB, out);
+}
+
+size_t parse_elf_dynamic_symbols(const unsigned char *data, size_t size,
+                                 ElfSymbol **out) {
+    return parse_elf_symbol_table(data, size, SHT_DYNSYM, out);
 }
 
 void free_elf_symbols(ElfSymbol *arr, size_t count) {

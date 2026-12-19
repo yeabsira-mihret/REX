@@ -143,7 +143,8 @@ def check_schema(tag, d):
     need(isinstance(conf, (int, float)) and 0.0 <= float(conf) <= 1.0,
          f"ObfuscationConfidence invalid: {conf}")
     for k in ("AsciiStrings", "Utf16Strings", "Indicators",
-              "ElfSections", "PeSections", "ObfuscationSignals"):
+              "ElfSections", "PeSections", "ObfuscationSignals",
+              "ElfSymbols", "ElfDynamicSymbols"):
         need(isinstance(d.get(k), list), f"{k} not a list")
     xors = d.get("XorCandidates")
     need(isinstance(xors, list) and 0 <= len(xors) <= 5,

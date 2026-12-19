@@ -113,8 +113,13 @@ int main(int argc, char **argv) {
 
     /* ELF symbol table parsing (v2.2.0). */
     ElfSymbol *symbols = NULL;
+    ElfSymbol *dyn_symbols = NULL;
     size_t symbol_count = parse_elf_symbols(data, size, &symbols);
     fprintf(stderr, "[DEBUG] elf symbols done: %zu\n", symbol_count);
+
+    /* ELF dynamic symbol table parsing (.dynsym). */
+    size_t dyn_symbol_count = parse_elf_dynamic_symbols(data, size, &dyn_symbols);
+    fprintf(stderr, "[DEBUG] elf dynamic symbols done: %zu\n", dyn_symbol_count);
 
     /* Embedded file carving (v2.2.0). */
     EmbeddedFile *embedded = NULL;
@@ -312,6 +317,31 @@ int main(int argc, char **argv) {
             need_comma = 1;
         }
 
+         /* ELF dynamic symbols (.dynsym). */
+         if (dyn_symbol_count > 0) {
+             if (need_comma) printf(",\"");
+             else printf("\"");
+             printf("ElfDynamicSymbols\":[");
+             for (size_t i = 0; i < dyn_symbol_count; ++i) {
+                 const char *bstr = "LOCAL";
+                 if (dyn_symbols[i].binding == STB_GLOBAL) bstr = "GLOBAL";
+                 else if (dyn_symbols[i].binding == STB_WEAK) bstr = "WEAK";
+                 const char *tstr = "NOTYPE";
+                 if (dyn_symbols[i].type == STT_FUNC) tstr = "FUNC";
+                 else if (dyn_symbols[i].type == STT_OBJECT) tstr = "OBJECT";
+                 else if (dyn_symbols[i].type == STT_SECTION) tstr = "SECTION";
+                 else if (dyn_symbols[i].type == STT_FILE) tstr = "FILE";
+                 printf("%s{\"name\":\"", i ? "," : "");
+                 json_escape_and_print(dyn_symbols[i].name);
+                 printf(",\"value\":%" PRIu64 ",\"size\":%" PRIu64
+                        ",\"binding\":\"%s\",\"type\":\"%s\",\"shndx\":%u}",
+                        dyn_symbols[i].value, dyn_symbols[i].size, bstr, tstr,
+                        dyn_symbols[i].shndx);
+             }
+             printf("]");
+             need_comma = 1;
+         }
+
         /* Embedded files (v2.2.0). */
         if (embedded_count > 0) {
             if (need_comma) printf(",\"");
@@ -408,6 +438,20 @@ int main(int argc, char **argv) {
             if (symbol_count > 32) printf("  ...\n");
         }
 
+        /* ELF dynamic symbols (.dynsym). */
+        if (dyn_symbol_count > 0) {
+            printf("\nELF dynamic symbols (%zu):\n", dyn_symbol_count);
+            for (size_t i = 0; i < dyn_symbol_count && i < 32; ++i) {
+                const char *tstr = "NOTYPE";
+                if (dyn_symbols[i].type == STT_FUNC) tstr = "FUNC";
+                else if (dyn_symbols[i].type == STT_OBJECT) tstr = "OBJECT";
+                printf("  %-32s val=0x%" PRIx64 " sz=%" PRIu64 " %s\n",
+                       dyn_symbols[i].name[0] ? dyn_symbols[i].name : "(unnamed)",
+                       dyn_symbols[i].value, dyn_symbols[i].size, tstr);
+            }
+            if (dyn_symbol_count > 32) printf("  ...\n");
+        }
+
         /* Embedded files (v2.2.0). */
         if (embedded_count > 0) {
             printf("\nEmbedded files (%zu):\n", embedded_count);
@@ -459,6 +503,7 @@ int main(int argc, char **argv) {
 
     /* Cleanup v2.2.0 features */
     free_elf_symbols(symbols, symbol_count);
+    free_elf_symbols(dyn_symbols, dyn_symbol_count);
     free_embedded_files(embedded, embedded_count);
     free_function_hints(funcs, func_count);
 

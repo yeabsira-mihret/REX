@@ -83,7 +83,8 @@ typedef struct {
 #define SHN_ABS    0xfff1
 
 /* Section types */
-#define SHT_SYMTAB 2
-#define SHT_STRTAB 3
+#define SHT_SYMTAB  2
+#define SHT_STRTAB  3
+#define SHT_DYNSYM  11   /* 0xB: dynamic symbol table */
 
 #endif /* REX_WIN_ELF_TYPES_H */

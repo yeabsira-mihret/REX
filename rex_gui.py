@@ -901,16 +901,26 @@ class RexDashboard:
                 str(s.get("Rva", ""))),
                 tags=("even" if idx % 2 == 0 else "odd",))
 
-        # ELF symbols (v2.2.0)
+        # ELF symbols (v2.2.0) — static (.symtab) + dynamic (.dynsym)
         sy = self.sym_tree
         sy.delete(*sy.get_children(""))
-        for idx, s in enumerate(j.get("ElfSymbols") or []):
+        idx = 0
+        for s in (j.get("ElfSymbols") or []):
             sy.insert("", "end", values=(
                 s.get("name", ""),
                 f"0x{s.get('value'):x}" if isinstance(s.get("value"), int) else str(s.get("value", "")),
                 str(s.get("size", "")),
                 f"{s.get('type', '')}/{s.get('binding', '')}"),
                 tags=("even" if idx % 2 == 0 else "odd",))
+            idx += 1
+        for s in (j.get("ElfDynamicSymbols") or []):
+            sy.insert("", "end", values=(
+                s.get("name", "") + " [dyn]",
+                f"0x{s.get('value'):x}" if isinstance(s.get("value"), int) else str(s.get("value", "")),
+                str(s.get("size", "")),
+                f"{s.get('type', '')}/{s.get('binding', '')}"),
+                tags=("even" if idx % 2 == 0 else "odd",))
+            idx += 1
 
         # Embedded files (v2.2.0)
         em = self.emb_tree
