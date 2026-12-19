@@ -35,10 +35,15 @@ def find_rex_core():
     env = os.environ.get("REX_CORE_PATH")
     if env and os.path.isfile(env) and os.access(env, os.X_OK):
         return env
-    here = os.path.join(os.getcwd(), "rex_core")
-    if os.path.isfile(here) and os.access(here, os.X_OK):
-        return here
+    # On Windows the binary has a .exe extension.
+    for name in ("rex_core.exe", "rex_core"):
+        here = os.path.join(os.getcwd(), name)
+        if os.path.isfile(here) and os.access(here, os.X_OK):
+            return here
     which = shutil.which("rex_core")
+    if which:
+        return which
+    which = shutil.which("rex_core.exe")
     if which:
         return which
     return None

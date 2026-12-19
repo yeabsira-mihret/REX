@@ -27,7 +27,7 @@ typedef struct {
     size_t               len;
     const char          *type;
     const char          *arch;
-    int                  confidence;  /* 0-100 */
+    double               confidence;  /* 0..1 */
 } ProloguePattern;
 
 /* x64: push rbp (0x55); mov rbp, rsp (0x48 0x89 0xE5) */
@@ -48,13 +48,13 @@ static const unsigned char PROLOG_X86_ENDBR[] = { 0xF3, 0x0F, 0x1E, 0xFB };
 #define NUM_PROLOGUES 8
 
 static const ProloguePattern PROLOGUES[] = {
-    { PROLOG_X64_ENDBR, sizeof(PROLOG_X64_ENDBR), "endbr64", "x64", 95 },
-    { PROLOG_X86_ENDBR, sizeof(PROLOG_X86_ENDBR), "endbr32", "x86", 95 },
-    { PROLOG_X64_RBP,   sizeof(PROLOG_X64_RBP),   "prologue", "x64", 90 },
-    { PROLOG_X86_EBP,   sizeof(PROLOG_X86_EBP),   "prologue", "x86", 90 },
-    { PROLOG_X64_SUB,   sizeof(PROLOG_X64_SUB),   "prologue", "x64", 70 },
-    { PROLOG_X86_SUB,   sizeof(PROLOG_X86_SUB),   "prologue", "x86", 70 },
-    { PROLOG_X64_PUSH,  sizeof(PROLOG_X64_PUSH),  "prologue", "x64", 40 },
+    { PROLOG_X64_ENDBR, sizeof(PROLOG_X64_ENDBR), "endbr64", "x64", 0.95 },
+    { PROLOG_X86_ENDBR, sizeof(PROLOG_X86_ENDBR), "endbr32", "x86", 0.95 },
+    { PROLOG_X64_RBP,   sizeof(PROLOG_X64_RBP),   "prologue", "x64", 0.90 },
+    { PROLOG_X86_EBP,   sizeof(PROLOG_X86_EBP),   "prologue", "x86", 0.90 },
+    { PROLOG_X64_SUB,   sizeof(PROLOG_X64_SUB),   "prologue", "x64", 0.70 },
+    { PROLOG_X86_SUB,   sizeof(PROLOG_X86_SUB),   "prologue", "x86", 0.70 },
+    { PROLOG_X64_PUSH,  sizeof(PROLOG_X64_PUSH),  "prologue", "x64", 0.40 },
 };
 
 /* Scan a buffer region for function prologues */

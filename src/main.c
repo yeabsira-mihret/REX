@@ -47,6 +47,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Failed to read %s\n", path);
         return 2;
     }
+    fprintf(stderr, "[DEBUG] read %zu bytes\n", size);
 
     /* Optional native YARA scan over the in-memory buffer. */
     char *yara_report = NULL;
@@ -57,57 +58,73 @@ int main(int argc, char **argv) {
 
     char hash[65];
     sha256_hex(data, size, hash);
+    fprintf(stderr, "[DEBUG] sha256 done\n", hash);
     double ent = shannon_entropy(data, size);
+    fprintf(stderr, "[DEBUG] entropy done\n");
 
     char ftype[32] = {0}, fdetail[128] = {0};
     detect_type(data, size, ftype, fdetail);
+    fprintf(stderr, "[DEBUG] type=%s\n", ftype);
 
     size_t ascii_count = 0, utf16_count = 0, win_count = 0, elf_count = 0, pe_count = 0, xor_count = 0;
 
     char **ascii = extract_ascii(data, size, &ascii_count);
+    fprintf(stderr, "[DEBUG] ascii done: %zu\n", ascii_count);
     char **utf16 = extract_utf16le(data, size, &utf16_count);
+    fprintf(stderr, "[DEBUG] utf16 done: %zu\n", utf16_count);
 
     EntWindow *wins = sliding_entropy(data, size, WIN_SIZE, &win_count);
     (void)wins; /* computed but not emitted in JSON (yet) */
+    fprintf(stderr, "[DEBUG] sliding entropy done\n");
 
     ElfSection *elf_secs = NULL;
     PeSection *pe_secs = NULL;
     XorCand *xors = xor_detect_top(data, size, &xor_count);
+    fprintf(stderr, "[DEBUG] xor done: %zu\n", xor_count);
 
     /* Tag indicators of interest among extracted ASCII strings. */
     char **iocs = NULL;
     size_t ioc_count = collect_ioc_strings(ascii, ascii_count, &iocs);
+    fprintf(stderr, "[DEBUG] iocs done: %zu\n", ioc_count);
 
     /* Optional Capstone disassembly of the entry region. */
     char disbuf[DISASM_BUF];
     disbuf[0] = '\0';
 #ifdef WITH_CAPSTONE
     int disasm_ok = try_disasm_entry(data, size, disbuf, sizeof(disbuf));
+    fprintf(stderr, "[DEBUG] disasm done\n");
 #else
     int disasm_ok = 0;
 #endif
 
     elf_count = parse_elf_sections(data, size, &elf_secs);
+    fprintf(stderr, "[DEBUG] elf sections done: %zu\n", elf_count);
     pe_count = parse_pe_sections(data, size, &pe_secs);
+    fprintf(stderr, "[DEBUG] pe sections done: %zu\n", pe_count);
 
     /* PE import/export directory walking (v2.1.0). */
     PeImportDll *imports = NULL;
     PeExport *exports = NULL;
     char *export_module = NULL;
     size_t import_dlls  = parse_pe_imports(data, size, &imports);
+    fprintf(stderr, "[DEBUG] pe imports done: %zu\n", import_dlls);
     size_t export_count = parse_pe_exports(data, size, &export_module, &exports);
+    fprintf(stderr, "[DEBUG] pe exports done: %zu\n", export_count);
 
     /* ELF symbol table parsing (v2.2.0). */
     ElfSymbol *symbols = NULL;
     size_t symbol_count = parse_elf_symbols(data, size, &symbols);
+    fprintf(stderr, "[DEBUG] elf symbols done: %zu\n", symbol_count);
 
     /* Embedded file carving (v2.2.0). */
     EmbeddedFile *embedded = NULL;
     size_t embedded_count = carve_embedded_files(data, size, &embedded);
+    fprintf(stderr, "[DEBUG] embedded files done: %zu\n", embedded_count);
 
     /* Function identification (v2.2.0). */
     FunctionHint *funcs = NULL;
     size_t func_count = identify_functions(data, size, ftype, &funcs);
+    fprintf(stderr, "[DEBUG] functions done: %zu\n", func_count);
 
     /* === Output === */
     if (json_flag) {
@@ -243,25 +260,38 @@ int main(int argc, char **argv) {
         }
         printf("\n  ]}");
 
+        /* Comma-tracking for optional sections: after this point every
+         * section is conditional, so we print a comma BEFORE each one
+         * that actually emits output. This avoids the fragile "leading
+         * comma on every section" pattern that breaks when several
+         * sections are skipped in a row. */
+        int need_comma = 1;  /* PeExports always printed; next field needs a comma first */
+
         if (disasm_ok) {
-            printf(",\n  \"Disassembly\":");
+            if (need_comma) printf(",\n  ");
+            printf("\"Disassembly\":");
             json_escape_and_print(disbuf);
+            need_comma = 1;
         }
         if (yara_report) {
             const char *status =
                 strncmp(yara_report, "* ", 2) ? "scanned" : "error";
-            printf(",\n  \"Yara\":{\"Rules\":");
+            if (need_comma) printf(",\n  ");
+            printf("\"Yara\":{\"Rules\":");
             json_escape_and_print(yara_rules ? yara_rules : "");
             printf(",\"Status\":");
             json_escape_and_print(status);
             printf(",\"Output\":");
             json_escape_and_print(yara_report);
             printf("}");
+            need_comma = 1;
         }
 
         /* ELF symbols (v2.2.0). */
         if (symbol_count > 0) {
-            printf(",\"ElfSymbols\":[");
+            if (need_comma) printf(",\"");
+            else printf("\"");
+            printf("ElfSymbols\":[");
             for (size_t i = 0; i < symbol_count; ++i) {
                 const char *bstr = "LOCAL";
                 if (symbols[i].binding == STB_GLOBAL) bstr = "GLOBAL";
@@ -279,11 +309,14 @@ int main(int argc, char **argv) {
                        symbols[i].shndx);
             }
             printf("]");
+            need_comma = 1;
         }
 
         /* Embedded files (v2.2.0). */
         if (embedded_count > 0) {
-            printf(",\"EmbeddedFiles\":[");
+            if (need_comma) printf(",\"");
+            else printf("\"");
+            printf("EmbeddedFiles\":[");
             for (size_t i = 0; i < embedded_count; ++i) {
                 printf("%s{\"offset\":%zu,\"size\":%zu,\"type\":",
                        i ? "," : "", embedded[i].offset, embedded[i].size);
@@ -293,20 +326,24 @@ int main(int argc, char **argv) {
                 printf("}");
             }
             printf("]");
+            need_comma = 1;
         }
 
         /* Function hints (v2.2.0). */
         if (func_count > 0) {
-            printf(",\"FunctionHints\":[");
+            if (need_comma) printf(",\"");
+            else printf("\"");
+            printf("FunctionHints\":[");
             for (size_t i = 0; i < func_count; ++i) {
                 printf("%s{\"offset\":%" PRIu64 ",\"type\":",
                        i ? "," : "", (uint64_t)funcs[i].offset);
                 json_escape_and_print(funcs[i].type);
                 printf(",\"arch\":");
                 json_escape_and_print(funcs[i].arch);
-                printf(",\"confidence\":%d}", funcs[i].confidence);
+                printf(",\"confidence\":%.3f}", funcs[i].confidence);
             }
             printf("]");
+            need_comma = 1;
         }
 
         printf("\n}\n");
@@ -382,7 +419,7 @@ int main(int argc, char **argv) {
         if (func_count > 0) {
             printf("\nFunction hints (%zu):\n", func_count);
             for (size_t i = 0; i < func_count && i < 32; ++i)
-                printf("  0x%08" PRIx64 "  %-10s %-4s conf=%d\n",
+                printf("  0x%08" PRIx64 "  %-10s %-4s conf=%.2f\n",
                        (uint64_t)funcs[i].offset, funcs[i].type,
                        funcs[i].arch, funcs[i].confidence);
             if (func_count > 32) printf("  ...\n");
