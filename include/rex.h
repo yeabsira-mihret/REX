@@ -70,7 +70,15 @@
 /* Types */
 typedef struct { size_t offset; double entropy; } EntWindow;
 typedef struct { char name[128]; uint64_t size; uint64_t offset; } ElfSection;
-typedef struct { char name[9]; uint32_t raw_size; uint32_t raw_ptr; } PeSection;
+typedef struct {
+    char             name[9];     /* NUL-terminated section name       */
+    uint32_t         raw_size;    /* SizeOfRawData                     */
+    uint32_t         raw_ptr;     /* PointerToRawData                  */
+    uint32_t         virt_size;   /* Misc.VirtualSize                  */
+    uint32_t         virt_addr;   /* VirtualAddress                    */
+    uint32_t         chars;       /* Characteristics flags             */
+    char             flags[64];   /* decoded flags (CODE/READ/WRITE..) */
+} PeSection;
 typedef struct { unsigned int key; int score; size_t offset; char preview[XOR_PREVIEW_MAX + 1]; } XorCand;
 
 /* PE import/export records (populated by parse_pe_imports/parse_pe_exports) */
@@ -85,6 +93,26 @@ typedef struct {
     uint16_t ordinal;       /* adjusted ordinal (base included)           */
     uint32_t rva;           /* address (RVA) of the exported function     */
 } PeExport;
+
+/* PE header summary (populated by parse_pe_header) */
+typedef struct {
+    uint16_t machine;       /* COFF machine type (IMAGE_FILE_MACHINE_*)  */
+    uint32_t timestamp;     /* TimeDateStamp                             */
+    uint16_t characteristics; /* COFF characteristics flags              */
+    uint16_t magic;         /* optional-header magic (0x10b=PE32, 0x20b=PE32+) */
+    uint32_t entry_point;   /* AddressOfEntryPoint (RVA)                 */
+    uint64_t image_base;    /* ImageBase                                 */
+    uint32_t section_alignment;  /* SectionAlignment                        */
+    uint32_t file_alignment;     /* FileAlignment                           */
+    uint32_t size_of_image;    /* SizeOfImage                             */
+    uint16_t subsystem;        /* Subsystem (2=GUI, 3=CUI, etc.)          */
+    char     machine_str[16];  /* decoded machine name                      */
+    char     subsystem_str[16]; /* decoded subsystem name                  */
+} PeHeader;
+
+/* Parse PE header (DOS + COFF + optional header summary). Returns 1 on
+ * success, 0 on rejection. *out is zeroed on failure. */
+int parse_pe_header(const unsigned char *data, size_t size, PeHeader *out);
 
 /* ELF dynamic symbol record (populated by parse_elf_symbols) */
 typedef struct {

@@ -39,6 +39,35 @@ static uint64_t rd64(const unsigned char *p) {
 #define DIR_EXPORT 0
 #define DIR_IMPORT 1
 
+/* Section characteristic flags (winnt.h) */
+#define SEC_CNT_CODE          0x00000020u
+#define SEC_CNT_INIT_DATA     0x00000040u
+#define SEC_CNT_UNINIT_DATA   0x00000080u
+#define SEC_MEM_NOT_CACHED    0x04000000u
+#define SEC_MEM_NOT_PAGED     0x08000000u
+#define SEC_MEM_SHARED        0x10000000u
+#define SEC_MEM_EXECUTE       0x20000000u
+#define SEC_MEM_READ          0x40000000u
+#define SEC_MEM_WRITE         0x80000000u
+
+/* Machine types (IMAGE_FILE_MACHINE_*) */
+#define MACHINE_I386   0x014cu
+#define MACHINE_X64    0x8664u
+#define MACHINE_ARM    0x01c0u
+#define MACHINE_ARM64  0xaa64u
+
+/* Subsystem types */
+#define SUBSYS_UNKNOWN   0u
+#define SUBSYS_NATIVE    1u
+#define SUBSYS_WINDOWS_GUI 2u
+#define SUBSYS_WINDOWS_CUI 3u
+#define SUBSYS_POSIX_CUI   7u
+#define SUBSYS_WINDOWS_CE_GUI 9u
+#define SUBSYS_EFI_APP       10u
+#define SUBSYS_EFI_BSD       11u
+#define SUBSYS_EFI_ROM       13u
+#define SUBSYS_XBOX          14u
+
 /* Defined further down; kept as prototype so parser order is flexible. */
 static int get_data_directory(const unsigned char *data, size_t size,
                               uint32_t index, uint32_t *rva, uint32_t *dirsz);
@@ -165,6 +194,52 @@ static char *dup_bounded_name(const unsigned char *src, size_t limit) {
     memcpy(s, src, n);
     s[n] = '\0';
     return s;
+}
+
+/* Decode PE section characteristics into a human-readable string. */
+static void section_flags(char *dst, size_t dsize, uint32_t chars) {
+    dst[0] = '\0';
+    /* Code/data section types */
+    if (chars & SEC_CNT_CODE) strncat(dst, "CODE ", dsize - strlen(dst) - 1);
+    if (chars & SEC_CNT_INIT_DATA) strncat(dst, "INITDATA ", dsize - strlen(dst) - 1);
+    if (chars & SEC_CNT_UNINIT_DATA) strncat(dst, "UNINITDATA ", dsize - strlen(dst) - 1);
+    /* Memory attributes */
+    if (chars & SEC_MEM_EXECUTE) strncat(dst, "EXEC ", dsize - strlen(dst) - 1);
+    if (chars & SEC_MEM_READ)   strncat(dst, "READ ", dsize - strlen(dst) - 1);
+    if (chars & SEC_MEM_WRITE)  strncat(dst, "WRITE ", dsize - strlen(dst) - 1);
+    if (chars & SEC_MEM_NOT_CACHED) strncat(dst, "NOTCACHED ", dsize - strlen(dst) - 1);
+    if (chars & SEC_MEM_NOT_PAGED)   strncat(dst, "NOTPAGED ", dsize - strlen(dst) - 1);
+    if (chars & SEC_MEM_SHARED)   strncat(dst, "SHARED ", dsize - strlen(dst) - 1);
+    /* Trim trailing space */
+    size_t len = strlen(dst);
+    if (len > 0 && dst[len-1] == ' ') dst[len-1] = '\0';
+}
+
+/* Map machine type to string. */
+static void machine_str(char *dst, size_t dsize, uint16_t machine) {
+    switch (machine) {
+        case MACHINE_I386:  snprintf(dst, dsize, "I386"); break;
+        case MACHINE_X64:   snprintf(dst, dsize, "X64");   break;
+        case MACHINE_ARM:   snprintf(dst, dsize, "ARM");   break;
+        case MACHINE_ARM64: snprintf(dst, dsize, "ARM64"); break;
+        default:            snprintf(dst, dsize, "UNKNOWN(%u)", machine); break;
+    }
+}
+
+/* Map subsystem to string. */
+static void subsystem_str(char *dst, size_t dsize, uint16_t subsystem) {
+    switch (subsystem) {
+        case SUBSYS_NATIVE:        snprintf(dst, dsize, "NATIVE"); break;
+        case SUBSYS_WINDOWS_GUI:   snprintf(dst, dsize, "WINDOWS_GUI"); break;
+        case SUBSYS_WINDOWS_CUI:   snprintf(dst, dsize, "WINDOWS_CUI"); break;
+        case SUBSYS_POSIX_CUI:     snprintf(dst, dsize, "POSIX_CUI"); break;
+        case SUBSYS_WINDOWS_CE_GUI:snprintf(dst, dsize, "WINDOWS_CE_GUI"); break;
+        case SUBSYS_EFI_APP:       snprintf(dst, dsize, "EFI_APP"); break;
+        case SUBSYS_EFI_BSD:       snprintf(dst, dsize, "EFI_BSD"); break;
+        case SUBSYS_EFI_ROM:       snprintf(dst, dsize, "EFI_ROM"); break;
+        case SUBSYS_XBOX:          snprintf(dst, dsize, "XBOX"); break;
+        default:                   snprintf(dst, dsize, "UNKNOWN(%u)", subsystem); break;
+    }
 }
 
 /*
