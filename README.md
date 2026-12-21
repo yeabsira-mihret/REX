@@ -336,7 +336,23 @@ git clone https://github.com/yeabsira-mihret/REX.git
 cd REX
 ```
 
-Compile:
+Compile (Linux):
+
+```bash
+make
+```
+
+Compile (Windows / MSYS2):
+
+```bash
+make winbuild
+```
+
+Optionally enable features:
+
+```bash
+make CAPSTONE=1 YARA=1
+```
 
 ```bash
 make
