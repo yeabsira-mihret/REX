@@ -140,6 +140,89 @@ size_t carve_embedded_files(const unsigned char *data, size_t size,
     return found;
 }
 
+/* Detect high-entropy windows that may contain encrypted/packed payloads.
+ * Slides a window across the buffer, calculates Shannon entropy, and if the
+ * window exceeds ENTROPY_THRESHOLD, scans for magic-byte patterns within it.
+ * Returns count stored in *out (NULL on rejection/OOM; caller frees with
+ * free_embedded_files). Bounded by MAX_EMBEDDED_FILES.
+ * Window size is WIN_SIZE (1024), step is WIN_STEP (WIN_SIZE/2).
+ */
+size_t carve_embedded_files_by_entropy(const unsigned char *data, size_t size,
+                                        EmbeddedFile **out) {
+    *out = NULL;
+    if (!data || size < CARVE_MIN_SIZE) return 0;
+
+    size_t found = 0;
+    size_t win = WIN_SIZE;
+    size_t step = WIN_STEP;
+    /* ENTROPY_THRESHOLD: windows with entropy above this value are
+     * considered high-entropy and scanned for embedded files. */
+    const double ENTROPY_THRESHOLD = 7.0;
+
+    /* Scan across the buffer */
+    for (size_t off = 0; off + win <= size && found < MAX_EMBEDDED_FILES;
+         off += step) {
+        /* Calculate Shannon entropy for this window */
+        double ent = shannon_entropy(data + off, win);
+        if (ent < ENTROPY_THRESHOLD) continue;
+
+        /* Scan for magic-byte patterns within this high-entropy window */
+        for (size_t p = 0; p < NUM_PATTERNS; ++p) {
+            size_t mlen = PATTERNS[p].mlen;
+            if (mlen > win) continue;
+            if (memcmp(data + off + win - mlen, PATTERNS[p].magic, mlen) != 0)
+                continue;
+
+            /* Found a magic byte at the end of a high-entropy window.
+             * The embedded extent starts at (off + win - mlen + mlen) = off + win,
+             * but we'll report the window start as the offset and estimate extent. */
+            size_t base_off = off + win - mlen;
+            if (base_off >= size) continue;
+
+            size_t extent = win; /* the whole high-entropy window */
+
+            /* Clamp to buffer */
+            if (base_off + extent > size) extent = size - base_off;
+
+            /* Minimum size check */
+            if (extent < CARVE_MIN_SIZE) continue;
+
+            /* Only add if we haven't found one at this exact offset */
+            int already_found = 0;
+            EmbeddedFile *tmp_arr = malloc(found * sizeof(EmbeddedFile));
+            if (!tmp_arr) break;
+            for (size_t i = 0; i < found; ++i) {
+                if (tmp_arr[i].offset == base_off && tmp_arr[i].size == extent) {
+                    already_found = 1;
+                    break;
+                }
+            }
+            free(tmp_arr);
+            if (already_found) continue;
+
+            strncpy(arr[found].type, PATTERNS[p].type, sizeof(arr[found].type) - 1);
+            arr[found].type[sizeof(arr[found].type) - 1] = '\0';
+            arr[found].offset = base_off;
+            arr[found].size = extent;
+            snprintf(arr[found].description, sizeof(arr[found].description),
+                     "High-entropy region: %s at 0x%zx (%zu bytes)",
+                     PATTERNS[p].desc, base_off, extent);
+            found++;
+
+            break; /* one match per window */
+        }
+    }
+
+    if (found == 0) return 0;
+
+    EmbeddedFile *result = malloc(sizeof(EmbeddedFile) * found);
+    if (!result) { free(arr); return 0; }
+    memcpy(result, arr, sizeof(EmbeddedFile) * found);
+    free(arr);
+    *out = result;
+    return found;
+}
+
 void free_embedded_files(EmbeddedFile *arr, size_t count) {
     (void)count;
     free(arr);
