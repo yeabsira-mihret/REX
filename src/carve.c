@@ -153,6 +153,7 @@ size_t carve_embedded_files_by_entropy(const unsigned char *data, size_t size,
     if (!data || size < CARVE_MIN_SIZE) return 0;
 
     size_t found = 0;
+    EmbeddedFile local_arr[MAX_EMBEDDED_FILES];
     size_t win = WIN_SIZE;
     size_t step = WIN_STEP;
     /* ENTROPY_THRESHOLD: windows with entropy above this value are
@@ -200,11 +201,11 @@ size_t carve_embedded_files_by_entropy(const unsigned char *data, size_t size,
             free(tmp_arr);
             if (already_found) continue;
 
-            strncpy(arr[found].type, PATTERNS[p].type, sizeof(arr[found].type) - 1);
-            arr[found].type[sizeof(arr[found].type) - 1] = '\0';
-            arr[found].offset = base_off;
-            arr[found].size = extent;
-            snprintf(arr[found].description, sizeof(arr[found].description),
+            strncpy(local_arr[found].type, PATTERNS[p].type, sizeof(local_arr[found].type) - 1);
+            local_arr[found].type[sizeof(local_arr[found].type) - 1] = '\0';
+            local_arr[found].offset = base_off;
+            local_arr[found].size = extent;
+            snprintf(local_arr[found].description, sizeof(local_arr[found].description),
                      "High-entropy region: %s at 0x%zx (%zu bytes)",
                      PATTERNS[p].desc, base_off, extent);
             found++;
@@ -216,9 +217,8 @@ size_t carve_embedded_files_by_entropy(const unsigned char *data, size_t size,
     if (found == 0) return 0;
 
     EmbeddedFile *result = malloc(sizeof(EmbeddedFile) * found);
-    if (!result) { free(arr); return 0; }
-    memcpy(result, arr, sizeof(EmbeddedFile) * found);
-    free(arr);
+    if (!result) return 0;
+    memcpy(result, local_arr, sizeof(EmbeddedFile) * found);
     *out = result;
     return found;
 }
