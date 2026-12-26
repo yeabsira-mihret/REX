@@ -45,8 +45,6 @@ static const unsigned char PROLOG_X64_ENDBR[] = { 0xF3, 0x0F, 0x1E, 0xFA };
 /* x86: endbr32 (0xF3 0x0F 0x1E 0xFB) */
 static const unsigned char PROLOG_X86_ENDBR[] = { 0xF3, 0x0F, 0x1E, 0xFB };
 
-#define NUM_PROLOGUES 8
-
 static const ProloguePattern PROLOGUES[] = {
     { PROLOG_X64_ENDBR, sizeof(PROLOG_X64_ENDBR), "endbr64", "x64", 0.95 },
     { PROLOG_X86_ENDBR, sizeof(PROLOG_X86_ENDBR), "endbr32", "x86", 0.95 },
@@ -56,6 +54,8 @@ static const ProloguePattern PROLOGUES[] = {
     { PROLOG_X86_SUB,   sizeof(PROLOG_X86_SUB),   "prologue", "x86", 0.70 },
     { PROLOG_X64_PUSH,  sizeof(PROLOG_X64_PUSH),  "prologue", "x64", 0.40 },
 };
+
+#define NUM_PROLOGUES (sizeof(PROLOGUES) / sizeof(PROLOGUES[0]))
 
 /* Scan a buffer region for function prologues */
 static size_t scan_prologues(const unsigned char *data, size_t size,

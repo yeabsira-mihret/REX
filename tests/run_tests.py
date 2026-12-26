@@ -97,7 +97,15 @@ def python_selfcheck():
         "XorCandidates": [{"key": 55, "score": 900, "offset": 3,
                            "preview": "REXPAYLOAD_MARKER"}],
         "ElfSections": [],
-        "PeSections": [{"name": ".text", "raw_size": 64, "raw_ptr": 496}],
+        "PeHeader": {"Machine": "X64", "MachineRaw": 34404, "Magic": 523,
+                     "Format": "PE32+", "Timestamp": 1610612736,
+                     "Characteristics": 34, "EntryPoint": 4096,
+                     "ImageBase": 5368709120, "SectionAlignment": 4096,
+                     "FileAlignment": 16, "SizeOfImage": 24576,
+                     "Subsystem": "WINDOWS_CUI", "SubsystemRaw": 3},
+        "PeSections": [{"name": ".text", "raw_size": 64, "raw_ptr": 496,
+                        "virt_size": 64, "virt_addr": 4096,
+                        "chars": 0x60000020, "flags": "CODE EXEC READ"}],
         "PeImports": [{"Dll": "kernel32.dll",
                        "Functions": ["CreateFileA", "#7"]}],
         "PeExports": {"Module": "rexsample.dll", "Count": 2,
@@ -115,7 +123,9 @@ def python_selfcheck():
             and "<img src=x" not in page
             and "REXPAYLOAD_MARKER" in page       # xor preview rendered
             and "kernel32.dll" in page            # imports rendered
-            and "OpenEvilPayload" in page)        # exports rendered
+            and "OpenEvilPayload" in page         # exports rendered
+            and "PE32+" in page                   # PE header rendered
+            and "CODE EXEC READ" in page)         # section flags rendered
     record("py: html render + escaping", good)
     return good
 
@@ -167,6 +177,22 @@ def check_schema(tag, d):
     need(all(isinstance(e.get("Name"), str)
              and isinstance(e.get("Ordinal"), int)
              for e in (exps.get("Entries") or [])), "bad export entries")
+
+    psecs = d.get("PeSections") or []
+    need(all(isinstance(s.get("virt_size"), int)
+             and isinstance(s.get("virt_addr"), int)
+             and isinstance(s.get("chars"), int)
+             and isinstance(s.get("flags"), str)
+             for s in psecs), "bad PeSections extended fields")
+
+    ph = d.get("PeHeader")
+    if ph is not None:
+        need(isinstance(ph, dict)
+             and isinstance(ph.get("Machine"), str)
+             and isinstance(ph.get("Format"), str)
+             and isinstance(ph.get("EntryPoint"), int)
+             and isinstance(ph.get("ImageBase"), int)
+             and isinstance(ph.get("Subsystem"), str), "bad PeHeader shape")
     record(f"{tag}: schema", ok, "; ".join(reasons))
     return ok
 
@@ -222,6 +248,21 @@ def main():
         isinstance(s.get("raw_size"), int) and s["raw_size"] > 0
         for s in psecs)
     record("pe: raw section sizes positive", sized_ok)
+    sec_flags_ok = (bool(psecs)
+                    and "CODE" in psecs[0].get("flags", "")
+                    and "EXEC" in psecs[0].get("flags", "")
+                    and psecs[0].get("virt_addr") == 0x1000)
+    record("pe: section flags and VA decoded", sec_flags_ok,
+           f"text={psecs[0] if psecs else None}")
+
+    ph = (d or {}).get("PeHeader") or {}
+    hdr_ok = (ph.get("Format") == "PE32+"
+              and ph.get("Machine") == "X64"
+              and ph.get("Subsystem") == "WINDOWS_CUI"
+              and ph.get("EntryPoint") == 0x1000
+              and ph.get("ImageBase") == 0x140000000
+              and ph.get("SizeOfImage") == 0x6000)
+    record("pe: header fields parsed", hdr_ok, f"PeHeader={ph}")
 
     # ---- PE import/export table walking --------------------------------------
     imps = (d or {}).get("PeImports") or []

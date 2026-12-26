@@ -71,6 +71,7 @@ static uint64_t rd64(const unsigned char *p) {
 /* Defined further down; kept as prototype so parser order is flexible. */
 static int get_data_directory(const unsigned char *data, size_t size,
                               uint32_t index, uint32_t *rva, uint32_t *dirsz);
+static void section_flags(char *dst, size_t dsize, uint32_t chars);
 
 /*
  * Shared PE header locator used by every directory-walking parser.
@@ -136,8 +137,12 @@ size_t parse_pe_sections(const unsigned char *data, size_t size, PeSection **out
         const unsigned char *sh = data + sect_off + i * 40;
         memcpy(arr[i].name, sh, 8);
         arr[i].name[8] = '\0';                        /* handles non-NUL-padded names */
-        arr[i].raw_size = rd32(sh + 16);              /* SizeOfRawData */
-        arr[i].raw_ptr  = rd32(sh + 20);              /* PointerToRawData */
+        arr[i].virt_size = rd32(sh + 8);              /* Misc.VirtualSize */
+        arr[i].virt_addr = rd32(sh + 12);             /* VirtualAddress */
+        arr[i].raw_size  = rd32(sh + 16);             /* SizeOfRawData */
+        arr[i].raw_ptr   = rd32(sh + 20);             /* PointerToRawData */
+        arr[i].chars     = rd32(sh + 36);             /* Characteristics */
+        section_flags(arr[i].flags, sizeof(arr[i].flags), arr[i].chars);
     }
 
     *out = arr;
@@ -198,21 +203,33 @@ static char *dup_bounded_name(const unsigned char *src, size_t limit) {
 
 /* Decode PE section characteristics into a human-readable string. */
 static void section_flags(char *dst, size_t dsize, uint32_t chars) {
+    static const struct {
+        uint32_t    mask;
+        const char *label;
+    } k_flags[] = {
+        { SEC_CNT_CODE,        "CODE" },
+        { SEC_CNT_INIT_DATA,   "INITDATA" },
+        { SEC_CNT_UNINIT_DATA, "UNINITDATA" },
+        { SEC_MEM_EXECUTE,     "EXEC" },
+        { SEC_MEM_READ,        "READ" },
+        { SEC_MEM_WRITE,       "WRITE" },
+        { SEC_MEM_NOT_CACHED,  "NOTCACHED" },
+        { SEC_MEM_NOT_PAGED,   "NOTPAGED" },
+        { SEC_MEM_SHARED,      "SHARED" }
+    };
+    if (!dst || dsize == 0) return;
+    size_t pos = 0;
     dst[0] = '\0';
-    /* Code/data section types */
-    if (chars & SEC_CNT_CODE) strncat(dst, "CODE ", dsize - strlen(dst) - 1);
-    if (chars & SEC_CNT_INIT_DATA) strncat(dst, "INITDATA ", dsize - strlen(dst) - 1);
-    if (chars & SEC_CNT_UNINIT_DATA) strncat(dst, "UNINITDATA ", dsize - strlen(dst) - 1);
-    /* Memory attributes */
-    if (chars & SEC_MEM_EXECUTE) strncat(dst, "EXEC ", dsize - strlen(dst) - 1);
-    if (chars & SEC_MEM_READ)   strncat(dst, "READ ", dsize - strlen(dst) - 1);
-    if (chars & SEC_MEM_WRITE)  strncat(dst, "WRITE ", dsize - strlen(dst) - 1);
-    if (chars & SEC_MEM_NOT_CACHED) strncat(dst, "NOTCACHED ", dsize - strlen(dst) - 1);
-    if (chars & SEC_MEM_NOT_PAGED)   strncat(dst, "NOTPAGED ", dsize - strlen(dst) - 1);
-    if (chars & SEC_MEM_SHARED)   strncat(dst, "SHARED ", dsize - strlen(dst) - 1);
-    /* Trim trailing space */
-    size_t len = strlen(dst);
-    if (len > 0 && dst[len-1] == ' ') dst[len-1] = '\0';
+    for (size_t i = 0; i < sizeof(k_flags) / sizeof(k_flags[0]); ++i) {
+        if (!(chars & k_flags[i].mask)) continue;
+        int n = snprintf(dst + pos, dsize - pos, "%s%s",
+                         pos ? " " : "", k_flags[i].label);
+        if (n < 0 || (size_t)n >= dsize - pos) {
+            pos = dsize - 1;
+            break;
+        }
+        pos += (size_t)n;
+    }
 }
 
 /* Map machine type to string. */
@@ -240,6 +257,47 @@ static void subsystem_str(char *dst, size_t dsize, uint16_t subsystem) {
         case SUBSYS_XBOX:          snprintf(dst, dsize, "XBOX"); break;
         default:                   snprintf(dst, dsize, "UNKNOWN(%u)", subsystem); break;
     }
+}
+
+int parse_pe_header(const unsigned char *data, size_t size, PeHeader *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof(*out));
+
+    size_t coff, opt_off, sect_off;
+    uint16_t magic, optsz, nsec;
+    if (!locate_pe_layout(data, size, &coff, &opt_off, &magic,
+                          &optsz, &sect_off, &nsec))
+        return 0;
+    (void)sect_off;
+    (void)nsec;
+
+    if (optsz < 24 || (magic != 0x10Bu && magic != 0x20Bu))
+        return 0;
+
+    out->machine         = rd16(data + coff);
+    out->timestamp       = rd32(data + coff + 4);
+    out->characteristics = rd16(data + coff + 18);
+    out->magic           = magic;
+
+    if (optsz >= 20)
+        out->entry_point = rd32(data + opt_off + 16);
+    if (optsz >= 32) {
+        out->image_base = (magic == 0x20Bu)
+            ? rd64(data + opt_off + 24)
+            : (uint64_t)rd32(data + opt_off + 28);
+    }
+    if (optsz >= 40) {
+        out->section_alignment = rd32(data + opt_off + 32);
+        out->file_alignment    = rd32(data + opt_off + 36);
+    }
+    if (optsz >= 60)
+        out->size_of_image = rd32(data + opt_off + 56);
+    if (optsz >= 70)
+        out->subsystem = rd16(data + opt_off + 68);
+
+    machine_str(out->machine_str, sizeof(out->machine_str), out->machine);
+    subsystem_str(out->subsystem_str, sizeof(out->subsystem_str), out->subsystem);
+    return 1;
 }
 
 /*

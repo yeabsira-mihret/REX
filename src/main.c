@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
 
     char hash[65];
     sha256_hex(data, size, hash);
-    fprintf(stderr, "[DEBUG] sha256 done\n", hash);
+    fprintf(stderr, "[DEBUG] sha256 done: %s\n", hash);
     double ent = shannon_entropy(data, size);
     fprintf(stderr, "[DEBUG] entropy done\n");
 
@@ -99,8 +99,10 @@ int main(int argc, char **argv) {
 
     elf_count = parse_elf_sections(data, size, &elf_secs);
     fprintf(stderr, "[DEBUG] elf sections done: %zu\n", elf_count);
+    PeHeader pe_hdr;
+    int has_pe_hdr = parse_pe_header(data, size, &pe_hdr);
     pe_count = parse_pe_sections(data, size, &pe_secs);
-    fprintf(stderr, "[DEBUG] pe sections done: %zu\n", pe_count);
+    fprintf(stderr, "[DEBUG] pe sections done: %zu (hdr=%d)\n", pe_count, has_pe_hdr);
 
     /* PE import/export directory walking (v2.1.0). */
     PeImportDll *imports = NULL;
@@ -228,8 +230,14 @@ int main(int argc, char **argv) {
             if (i) printf(",\n");
             printf("    {\"name\":");
             json_escape_and_print(pe_secs[i].name);
-            printf(",\"raw_size\":%u,\"raw_ptr\":%u}",
-                   pe_secs[i].raw_size, pe_secs[i].raw_ptr);
+            printf(",\"raw_size\":%u,\"raw_ptr\":%u"
+                   ",\"virt_size\":%u,\"virt_addr\":%u"
+                   ",\"chars\":%u,\"flags\":",
+                   pe_secs[i].raw_size, pe_secs[i].raw_ptr,
+                   pe_secs[i].virt_size, pe_secs[i].virt_addr,
+                   pe_secs[i].chars);
+            json_escape_and_print(pe_secs[i].flags);
+            printf("}");
         }
         printf("\n  ]");
 
@@ -271,6 +279,26 @@ int main(int argc, char **argv) {
          * comma on every section" pattern that breaks when several
          * sections are skipped in a row. */
         int need_comma = 1;  /* PeExports always printed; next field needs a comma first */
+
+        if (has_pe_hdr) {
+            if (need_comma) printf(",\n  ");
+            printf("\"PeHeader\":{\"Machine\":");
+            json_escape_and_print(pe_hdr.machine_str);
+            printf(",\"MachineRaw\":%u,\"Magic\":%u,\"Format\":",
+                   (unsigned)pe_hdr.machine, (unsigned)pe_hdr.magic);
+            json_escape_and_print(pe_hdr.magic == 0x20Bu ? "PE32+" : "PE32");
+            printf(",\"Timestamp\":%u,\"Characteristics\":%u"
+                   ",\"EntryPoint\":%u,\"ImageBase\":%" PRIu64
+                   ",\"SectionAlignment\":%u,\"FileAlignment\":%u"
+                   ",\"SizeOfImage\":%u,\"Subsystem\":",
+                   pe_hdr.timestamp, (unsigned)pe_hdr.characteristics,
+                   pe_hdr.entry_point, pe_hdr.image_base,
+                   pe_hdr.section_alignment, pe_hdr.file_alignment,
+                   pe_hdr.size_of_image);
+            json_escape_and_print(pe_hdr.subsystem_str);
+            printf(",\"SubsystemRaw\":%u}", (unsigned)pe_hdr.subsystem);
+            need_comma = 1;
+        }
 
         if (disasm_ok) {
             if (need_comma) printf(",\n  ");
@@ -390,6 +418,23 @@ int main(int argc, char **argv) {
 
         printf("Strings: ascii=%zu utf16=%zu | sections: elf=%zu pe=%zu\n",
                ascii_count, utf16_count, elf_count, pe_count);
+
+        if (has_pe_hdr) {
+            printf("PE Header: %s (%s) entry=0x%x base=0x%" PRIx64
+                   " image=0x%x subsys=%s ts=%u\n",
+                   pe_hdr.magic == 0x20Bu ? "PE32+" : "PE32",
+                   pe_hdr.machine_str, pe_hdr.entry_point, pe_hdr.image_base,
+                   pe_hdr.size_of_image, pe_hdr.subsystem_str, pe_hdr.timestamp);
+        }
+
+        if (pe_count) {
+            printf("PE sections (%zu):\n", pe_count);
+            for (size_t i = 0; i < pe_count; ++i) {
+                printf("  %-8s va=0x%08x vsize=%-6u raw=0x%08x rsize=%-6u [%s]\n",
+                       pe_secs[i].name, pe_secs[i].virt_addr, pe_secs[i].virt_size,
+                       pe_secs[i].raw_ptr, pe_secs[i].raw_size, pe_secs[i].flags);
+            }
+        }
 
         if (ioc_count) {
             printf("Indicators (%zu):\n", ioc_count);

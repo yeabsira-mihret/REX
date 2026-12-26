@@ -102,6 +102,15 @@ def print_pretty_summary(j):
     print(f"Type: {j.get('Type')} {j.get('TypeDetail','')}")
     print(f"Entropy: {j.get('Entropy')}")
 
+    ph = j.get("PeHeader")
+    if isinstance(ph, dict):
+        print(
+            f"PE Header: {ph.get('Format')} ({ph.get('Machine')}) "
+            f"entry=0x{int(ph.get('EntryPoint', 0)):x} "
+            f"base=0x{int(ph.get('ImageBase', 0)):x} "
+            f"subsys={ph.get('Subsystem')}"
+        )
+
     inds = j.get("Indicators") or []
     if inds:
         print(f"\nIndicators ({len(inds)}):")
@@ -218,8 +227,30 @@ def build_html_report(report_json):
                 for e in (exp_obj.get("Entries") or [])]
     mod = _hx(exp_obj.get("Module"))
 
-    psec_rows = [[_hx(s.get("name")), _hx(s.get("raw_size")),
-                  _hx(s.get("raw_ptr"))] for s in (j.get("PeSections") or [])]
+    psec_rows = [[
+        _hx(s.get("name")),
+        f"0x{int(s.get('virt_addr')):x}" if isinstance(s.get("virt_addr"), int) else _hx(s.get("virt_addr")),
+        _hx(s.get("virt_size")),
+        f"0x{int(s.get('raw_ptr')):x}" if isinstance(s.get("raw_ptr"), int) else _hx(s.get("raw_ptr")),
+        _hx(s.get("raw_size")),
+        f"<code>{_hx(s.get('flags'))}</code>",
+    ] for s in (j.get("PeSections") or [])]
+
+    ph = j.get("PeHeader")
+    pe_hdr_block = ""
+    if isinstance(ph, dict):
+        pe_hdr_block = (
+            "<h2>PE header</h2><div class=\"card\"><div class=\"meta\">"
+            f"<div><b>Format / Machine</b>{_hx(ph.get('Format'))} ({_hx(ph.get('Machine'))})</div>"
+            f"<div><b>Subsystem</b>{_hx(ph.get('Subsystem'))}</div>"
+            f"<div><b>Entry Point</b><code>0x{int(ph.get('EntryPoint', 0)):x}</code></div>"
+            f"<div><b>Image Base</b><code>0x{int(ph.get('ImageBase', 0)):x}</code></div>"
+            f"<div><b>Size of Image</b><code>0x{int(ph.get('SizeOfImage', 0)):x}</code></div>"
+            f"<div><b>Align (Sec / File)</b><code>0x{int(ph.get('SectionAlignment', 0)):x} / 0x{int(ph.get('FileAlignment', 0)):x}</code></div>"
+            f"<div><b>Timestamp</b>{_hx(ph.get('Timestamp'))}</div>"
+            f"<div><b>Characteristics</b><code>0x{int(ph.get('Characteristics', 0)):04x}</code></div>"
+            "</div></div>"
+        )
     esec_rows = [[_hx(s.get("name")), _hx(s.get("size")),
                   _hx(s.get("offset"))] for s in (j.get("ElfSections") or [])]
 
@@ -291,8 +322,9 @@ def build_html_report(report_json):
          f"({len(exp_rows)} names)</h2><div class=\"card\">"
          + _table(["Name", "Ordinal", "RVA"], exp_rows) + "</div>"),
 
+        pe_hdr_block,
         "<h2>PE sections</h2><div class=\"card\">"
-        + _table(["Name", "Raw size", "Raw ptr"], psec_rows) + "</div>",
+        + _table(["Name", "Virt Addr", "Virt Size", "Raw Ptr", "Raw Size", "Flags"], psec_rows) + "</div>",
         "<h2>ELF sections</h2><div class=\"card\">"
         + _table(["Name", "Size", "Offset"], esec_rows) + "</div>",
 

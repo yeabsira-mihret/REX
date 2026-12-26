@@ -375,7 +375,9 @@ class RexDashboard:
         self.pe_frame = ttk.Frame(tt, style="Panel.TFrame", padding=4)
         tt.add(self.pe_frame, text="PE Sections")
         self.pe_tree = self._make_table(
-            self.pe_frame, ("Name", "Raw Size", "Raw Ptr"), sortable=True)
+            self.pe_frame,
+            ("Name", "Virt Addr", "Virt Size", "Raw Size", "Raw Ptr", "Flags"),
+            sortable=True)
 
         self.elf_frame = ttk.Frame(tt, style="Panel.TFrame", padding=4)
         tt.add(self.elf_frame, text="ELF Sections")
@@ -777,8 +779,16 @@ class RexDashboard:
     def _populate_overview(self, j):
         f = j.get("File") or "\u2014"
         self.ov_file.configure(text=os.path.basename(str(f)))
-        self.ov_type.configure(
-            text=f"{j.get('Type') or 'Unknown'}   {j.get('TypeDetail') or ''}".strip())
+        type_txt = f"{j.get('Type') or 'Unknown'}   {j.get('TypeDetail') or ''}".strip()
+        ph = j.get("PeHeader")
+        if isinstance(ph, dict):
+            type_txt += (
+                f"  \u2022  {ph.get('Format', '')} ({ph.get('Machine', '')})"
+                f"  \u2022  {ph.get('Subsystem', '')}"
+                f"  \u2022  EP 0x{int(ph.get('EntryPoint', 0)):x}"
+                f"  \u2022  Base 0x{int(ph.get('ImageBase', 0)):x}"
+            )
+        self.ov_type.configure(text=type_txt)
 
         typ = str(j.get("Type") or "").upper()
         if "PE" in typ:
@@ -869,9 +879,15 @@ class RexDashboard:
         p = self.pe_tree
         p.delete(*p.get_children(""))
         for idx, s in enumerate(j.get("PeSections") or []):
+            va = s.get("virt_addr")
+            rp = s.get("raw_ptr")
             p.insert("", "end", values=(
-                s.get("name", ""), str(s.get("raw_size", "")),
-                str(s.get("raw_ptr", ""))),
+                s.get("name", ""),
+                f"0x{va:x}" if isinstance(va, int) else str(va or ""),
+                str(s.get("virt_size", "")),
+                str(s.get("raw_size", "")),
+                f"0x{rp:x}" if isinstance(rp, int) else str(rp or ""),
+                s.get("flags", "")),
                 tags=("even" if idx % 2 == 0 else "odd",))
 
         # ELF sections
