@@ -788,6 +788,21 @@ class RexDashboard:
                 f"  \u2022  EP 0x{int(ph.get('EntryPoint', 0)):x}"
                 f"  \u2022  Base 0x{int(ph.get('ImageBase', 0)):x}"
             )
+        sm = j.get("SecurityMitigations")
+        if isinstance(sm, dict):
+            if sm.get("Format") == "PE":
+                type_txt += (
+                    f"  \u2022  ASLR={'ON' if sm.get('ASLR') else 'OFF'}"
+                    f" NX={'ON' if sm.get('NX') else 'OFF'}"
+                    f" CFG={'ON' if sm.get('CFG') else 'OFF'}"
+                )
+            else:
+                type_txt += (
+                    f"  \u2022  PIE={'ON' if sm.get('ASLR') else 'OFF'}"
+                    f" NX={'ON' if sm.get('NX') else 'OFF'}"
+                    f" RELRO={str(sm.get('RELRO', 'none')).upper()}"
+                    f" Canary={'ON' if sm.get('Canary') else 'OFF'}"
+                )
         self.ov_type.configure(text=type_txt)
 
         typ = str(j.get("Type") or "").upper()

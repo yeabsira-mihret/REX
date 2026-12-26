@@ -114,6 +114,24 @@ typedef struct {
  * success, 0 on rejection. *out is zeroed on failure. */
 int parse_pe_header(const unsigned char *data, size_t size, PeHeader *out);
 
+/* Binary security mitigations summary (PE DllCharacteristics / ELF hardening). */
+typedef struct {
+    int      valid;             /* 1 when headers parsed cleanly            */
+    char     format[8];         /* "PE" or "ELF"                            */
+    int      aslr;              /* PE: DYNAMIC_BASE; ELF: ET_DYN (PIE)      */
+    int      nx;                /* PE: NX_COMPAT; ELF: non-exec GNU_STACK   */
+    int      high_entropy_va;   /* PE: HIGH_ENTROPY_VA (-1 for ELF)         */
+    int      cfg;               /* PE: GUARD_CF (-1 for ELF)                */
+    int      no_seh;            /* PE: NO_SEH (-1 for ELF)                  */
+    int      force_integrity;   /* PE: FORCE_INTEGRITY (-1 for ELF)         */
+    int      canary;            /* ELF: __stack_chk_fail symbol present     */
+    char     relro[16];         /* ELF: "full"/"partial"/"none"; PE: "n/a"  */
+    uint16_t dll_chars;         /* PE raw DllCharacteristics (0 for ELF)    */
+} SecurityMitigations;
+
+int parse_pe_mitigations(const unsigned char *data, size_t size,
+                         SecurityMitigations *out);
+
 /* ELF dynamic symbol record (populated by parse_elf_symbols) */
 typedef struct {
     char     name[256];     /* symbol name (NUL-terminated)               */
@@ -194,6 +212,11 @@ size_t parse_elf_symbols(const unsigned char *data, size_t size, ElfSymbol **out
 size_t parse_elf_dynamic_symbols(const unsigned char *data, size_t size,
                                  ElfSymbol **out);
 void free_elf_symbols(ElfSymbol *arr, size_t count);
+
+int parse_elf_mitigations(const unsigned char *data, size_t size,
+                          const ElfSymbol *syms, size_t nsyms,
+                          const ElfSymbol *dynsyms, size_t ndynsyms,
+                          SecurityMitigations *out);
 
 /* Carve embedded files/blobs from high-entropy windows. Detects nested PE/ELF,
  * ZIP, PDF, PNG, JPEG, GIF by magic bytes. Returns count stored in *out

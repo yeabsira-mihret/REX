@@ -103,6 +103,11 @@ def python_selfcheck():
                      "ImageBase": 5368709120, "SectionAlignment": 4096,
                      "FileAlignment": 16, "SizeOfImage": 24576,
                      "Subsystem": "WINDOWS_CUI", "SubsystemRaw": 3},
+        "SecurityMitigations": {"Format": "PE", "ASLR": True, "NX": True,
+                                "Canary": False, "RELRO": "n/a",
+                                "HighEntropyVA": True, "CFG": False,
+                                "NoSEH": False, "ForceIntegrity": False,
+                                "DllCharacteristics": 352},
         "PeSections": [{"name": ".text", "raw_size": 64, "raw_ptr": 496,
                         "virt_size": 64, "virt_addr": 4096,
                         "chars": 0x60000020, "flags": "CODE EXEC READ"}],
@@ -125,7 +130,8 @@ def python_selfcheck():
             and "kernel32.dll" in page            # imports rendered
             and "OpenEvilPayload" in page         # exports rendered
             and "PE32+" in page                   # PE header rendered
-            and "CODE EXEC READ" in page)         # section flags rendered
+            and "CODE EXEC READ" in page          # section flags rendered
+            and "Security mitigations" in page)   # mitigations rendered
     record("py: html render + escaping", good)
     return good
 
@@ -193,6 +199,16 @@ def check_schema(tag, d):
              and isinstance(ph.get("EntryPoint"), int)
              and isinstance(ph.get("ImageBase"), int)
              and isinstance(ph.get("Subsystem"), str), "bad PeHeader shape")
+
+    sm = d.get("SecurityMitigations")
+    if sm is not None:
+        need(isinstance(sm, dict)
+             and sm.get("Format") in ("PE", "ELF")
+             and isinstance(sm.get("ASLR"), bool)
+             and isinstance(sm.get("NX"), bool)
+             and isinstance(sm.get("Canary"), bool)
+             and isinstance(sm.get("RELRO"), str),
+             "bad SecurityMitigations shape")
     record(f"{tag}: schema", ok, "; ".join(reasons))
     return ok
 

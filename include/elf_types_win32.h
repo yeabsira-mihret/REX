@@ -87,4 +87,43 @@ typedef struct {
 #define SHT_STRTAB  3
 #define SHT_DYNSYM  11   /* 0xB: dynamic symbol table */
 
+/* Object types */
+#define ET_EXEC     2
+#define ET_DYN      3
+
+/* Program header entry */
+typedef struct {
+    uint32_t     p_type;
+    uint32_t     p_flags;
+    Elf64_Off    p_offset;
+    Elf64_Addr   p_vaddr;
+    Elf64_Addr   p_paddr;
+    Elf64_Xword  p_filesz;
+    Elf64_Xword  p_memsz;
+    Elf64_Xword  p_align;
+} Elf64_Phdr;
+
+#define PT_DYNAMIC   2
+#define PT_GNU_STACK 0x6474e551u
+#define PT_GNU_RELRO 0x6474e552u
+
+#define PF_X         0x1u
+
+/* Dynamic section entry */
+typedef struct {
+    int64_t      d_tag;
+    union {
+        Elf64_Xword d_val;
+        Elf64_Addr  d_ptr;
+    } d_un;
+} Elf64_Dyn;
+
+#define DT_NULL      0
+#define DT_BIND_NOW  24
+#define DT_FLAGS     30
+#define DT_FLAGS_1   0x6ffffffbu
+
+#define DF_BIND_NOW  0x00000008u
+#define DF_1_NOW     0x00000001u
+
 #endif /* REX_WIN_ELF_TYPES_H */

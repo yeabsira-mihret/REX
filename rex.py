@@ -111,6 +111,23 @@ def print_pretty_summary(j):
             f"subsys={ph.get('Subsystem')}"
         )
 
+    sm = j.get("SecurityMitigations")
+    if isinstance(sm, dict):
+        if sm.get("Format") == "PE":
+            print(
+                f"Mitigations (PE): ASLR={'yes' if sm.get('ASLR') else 'no'} "
+                f"NX={'yes' if sm.get('NX') else 'no'} "
+                f"CFG={'yes' if sm.get('CFG') else 'no'} "
+                f"HighEntropyVA={'yes' if sm.get('HighEntropyVA') else 'no'}"
+            )
+        else:
+            print(
+                f"Mitigations (ELF): PIE={'yes' if sm.get('ASLR') else 'no'} "
+                f"NX={'yes' if sm.get('NX') else 'no'} "
+                f"Canary={'yes' if sm.get('Canary') else 'no'} "
+                f"RELRO={sm.get('RELRO', 'none')}"
+            )
+
     inds = j.get("Indicators") or []
     if inds:
         print(f"\nIndicators ({len(inds)}):")
@@ -269,6 +286,37 @@ def build_html_report(report_json):
     fn_rows = [[f"0x{f.get('offset'):08x}", _hx(f.get("type")),
                 _hx(f.get("arch")), _hx(f.get("confidence"))] for f in fns]
 
+    sm = j.get("SecurityMitigations")
+    mit_block = ""
+    if isinstance(sm, dict):
+        def _flag_badge(label, val):
+            if val is None:
+                return ""
+            cls = "badge" if val else "badge warn"
+            return f'<span class="{cls}">{_hx(label)}: {"ON" if val else "OFF"}</span>'
+
+        badges = [
+            _flag_badge("ASLR/PIE", sm.get("ASLR")),
+            _flag_badge("NX/DEP", sm.get("NX")),
+        ]
+        if sm.get("Format") == "PE":
+            badges.extend([
+                _flag_badge("HighEntropyVA", sm.get("HighEntropyVA")),
+                _flag_badge("CFG", sm.get("CFG")),
+                _flag_badge("NoSEH", sm.get("NoSEH")),
+                _flag_badge("ForceIntegrity", sm.get("ForceIntegrity")),
+            ])
+        else:
+            relro = str(sm.get("RELRO") or "none").upper()
+            rcls = "badge" if relro == "FULL" else "badge warn"
+            badges.extend([
+                _flag_badge("Canary", sm.get("Canary")),
+                f'<span class="{rcls}">RELRO: {_hx(relro)}</span>',
+            ])
+        mit_block = (
+            f"<h2>Security mitigations ({_hx(sm.get('Format'))})</h2>"
+            f"<div class=\"card\">{''.join(badges)}</div>"
+        )
     disasm = j.get("Disassembly")
     yara = j.get("yara", j.get("Yara"))
     yara_block = ""
@@ -323,6 +371,7 @@ def build_html_report(report_json):
          + _table(["Name", "Ordinal", "RVA"], exp_rows) + "</div>"),
 
         pe_hdr_block,
+        mit_block,
         "<h2>PE sections</h2><div class=\"card\">"
         + _table(["Name", "Virt Addr", "Virt Size", "Raw Ptr", "Raw Size", "Flags"], psec_rows) + "</div>",
         "<h2>ELF sections</h2><div class=\"card\">"

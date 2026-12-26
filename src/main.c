@@ -133,6 +133,15 @@ int main(int argc, char **argv) {
     size_t func_count = identify_functions(data, size, ftype, &funcs);
     fprintf(stderr, "[DEBUG] functions done: %zu\n", func_count);
 
+    /* Security mitigations (PE DllCharacteristics / ELF hardening). */
+    SecurityMitigations mitigations;
+    memset(&mitigations, 0, sizeof(mitigations));
+    if (strcmp(ftype, "PE") == 0)
+        parse_pe_mitigations(data, size, &mitigations);
+    else if (strcmp(ftype, "ELF") == 0)
+        parse_elf_mitigations(data, size, symbols, symbol_count,
+                              dyn_symbols, dyn_symbol_count, &mitigations);
+
     /* === Output === */
     if (json_flag) {
         printf("{\n");
@@ -299,6 +308,26 @@ int main(int argc, char **argv) {
             printf(",\"SubsystemRaw\":%u}", (unsigned)pe_hdr.subsystem);
             need_comma = 1;
         }
+        if (mitigations.valid) {
+            if (need_comma) printf(",\n  ");
+            printf("\"SecurityMitigations\":{\"Format\":");
+            json_escape_and_print(mitigations.format);
+            printf(",\"ASLR\":%s,\"NX\":%s,\"Canary\":%s,\"RELRO\":",
+                   mitigations.aslr ? "true" : "false",
+                   mitigations.nx ? "true" : "false",
+                   mitigations.canary ? "true" : "false");
+            json_escape_and_print(mitigations.relro);
+            printf(",\"HighEntropyVA\":%s,\"CFG\":%s,\"NoSEH\":%s,\"ForceIntegrity\":%s",
+                   mitigations.high_entropy_va < 0 ? "null" : (mitigations.high_entropy_va ? "true" : "false"),
+                   mitigations.cfg < 0 ? "null" : (mitigations.cfg ? "true" : "false"),
+                   mitigations.no_seh < 0 ? "null" : (mitigations.no_seh ? "true" : "false"),
+                   mitigations.force_integrity < 0 ? "null" : (mitigations.force_integrity ? "true" : "false"));
+            if (strcmp(mitigations.format, "PE") == 0)
+                printf(",\"DllCharacteristics\":%u}", (unsigned)mitigations.dll_chars);
+            else
+                printf(",\"DllCharacteristics\":null}");
+            need_comma = 1;
+        }
 
         if (disasm_ok) {
             if (need_comma) printf(",\n  ");
@@ -425,6 +454,24 @@ int main(int argc, char **argv) {
                    pe_hdr.magic == 0x20Bu ? "PE32+" : "PE32",
                    pe_hdr.machine_str, pe_hdr.entry_point, pe_hdr.image_base,
                    pe_hdr.size_of_image, pe_hdr.subsystem_str, pe_hdr.timestamp);
+        }
+        if (mitigations.valid) {
+            if (strcmp(mitigations.format, "PE") == 0) {
+                printf("Mitigations (PE): ASLR=%s NX=%s HighEntropyVA=%s CFG=%s NoSEH=%s ForceIntegrity=%s (0x%04x)\n",
+                       mitigations.aslr ? "yes" : "no",
+                       mitigations.nx ? "yes" : "no",
+                       mitigations.high_entropy_va > 0 ? "yes" : "no",
+                       mitigations.cfg > 0 ? "yes" : "no",
+                       mitigations.no_seh > 0 ? "yes" : "no",
+                       mitigations.force_integrity > 0 ? "yes" : "no",
+                       (unsigned)mitigations.dll_chars);
+            } else {
+                printf("Mitigations (ELF): PIE/ASLR=%s NX=%s Canary=%s RELRO=%s\n",
+                       mitigations.aslr ? "yes" : "no",
+                       mitigations.nx ? "yes" : "no",
+                       mitigations.canary ? "yes" : "no",
+                       mitigations.relro);
+            }
         }
 
         if (pe_count) {

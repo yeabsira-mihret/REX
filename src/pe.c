@@ -300,6 +300,46 @@ int parse_pe_header(const unsigned char *data, size_t size, PeHeader *out) {
     return 1;
 }
 
+/* PE DllCharacteristics bitmasks (winnt.h) */
+#define DLLCHAR_HIGH_ENTROPY_VA  0x0020u
+#define DLLCHAR_DYNAMIC_BASE     0x0040u
+#define DLLCHAR_FORCE_INTEGRITY  0x0080u
+#define DLLCHAR_NX_COMPAT        0x0100u
+#define DLLCHAR_NO_SEH           0x0400u
+#define DLLCHAR_GUARD_CF         0x4000u
+
+int parse_pe_mitigations(const unsigned char *data, size_t size,
+                         SecurityMitigations *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof(*out));
+
+    size_t coff, opt_off, sect_off;
+    uint16_t magic, optsz, nsec;
+    if (!locate_pe_layout(data, size, &coff, &opt_off, &magic,
+                          &optsz, &sect_off, &nsec))
+        return 0;
+    (void)coff;
+    (void)sect_off;
+    (void)nsec;
+
+    if (optsz < 72 || (magic != 0x10Bu && magic != 0x20Bu))
+        return 0;
+
+    uint16_t dc = rd16(data + opt_off + 70);
+    out->valid           = 1;
+    snprintf(out->format, sizeof(out->format), "PE");
+    snprintf(out->relro, sizeof(out->relro), "n/a");
+    out->dll_chars       = dc;
+    out->aslr            = (dc & DLLCHAR_DYNAMIC_BASE)    ? 1 : 0;
+    out->high_entropy_va = (dc & DLLCHAR_HIGH_ENTROPY_VA) ? 1 : 0;
+    out->force_integrity = (dc & DLLCHAR_FORCE_INTEGRITY) ? 1 : 0;
+    out->nx              = (dc & DLLCHAR_NX_COMPAT)       ? 1 : 0;
+    out->no_seh          = (dc & DLLCHAR_NO_SEH)          ? 1 : 0;
+    out->cfg             = (dc & DLLCHAR_GUARD_CF)        ? 1 : 0;
+    out->canary          = 0;
+    return 1;
+}
+
 /*
  * Exports (by-name list only): module self-name plus each named export with
  * its adjusted ordinal and function RVA.
