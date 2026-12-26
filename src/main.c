@@ -6,6 +6,32 @@
 
 #include "rex.h"
 
+static void print_elf_symbol_array(const char *field, const ElfSymbol *arr,
+                                   size_t count, int *need_comma) {
+    if (*need_comma) printf(",\n  \"%s\":[", field);
+    else printf("\"%s\":[", field);
+
+    for (size_t i = 0; i < count; ++i) {
+        const char *bstr = "LOCAL";
+        if (arr[i].binding == STB_GLOBAL) bstr = "GLOBAL";
+        else if (arr[i].binding == STB_WEAK) bstr = "WEAK";
+
+        const char *tstr = "NOTYPE";
+        if (arr[i].type == STT_FUNC) tstr = "FUNC";
+        else if (arr[i].type == STT_OBJECT) tstr = "OBJECT";
+        else if (arr[i].type == STT_SECTION) tstr = "SECTION";
+        else if (arr[i].type == STT_FILE) tstr = "FILE";
+
+        printf("%s{\"name\":", i ? "," : "");
+        json_escape_and_print(arr[i].name);
+        printf(",\"value\":%" PRIu64 ",\"size\":%" PRIu64
+               ",\"binding\":\"%s\",\"type\":\"%s\",\"shndx\":%u}",
+               arr[i].value, arr[i].size, bstr, tstr, arr[i].shndx);
+    }
+    printf("]");
+    *need_comma = 1;
+}
+
 /*
  * NOTE: try_disasm_entry() lives in src/disasm.c (Capstone) and
  * run_yara_rules() lives in src/yara_scan.c (libyara). Both provide safe
@@ -349,55 +375,9 @@ int main(int argc, char **argv) {
             need_comma = 1;
         }
 
-        /* ELF symbols (v2.2.0). */
-        if (symbol_count > 0) {
-            if (need_comma) printf(",\"");
-            else printf("\"");
-            printf("ElfSymbols\":[");
-            for (size_t i = 0; i < symbol_count; ++i) {
-                const char *bstr = "LOCAL";
-                if (symbols[i].binding == STB_GLOBAL) bstr = "GLOBAL";
-                else if (symbols[i].binding == STB_WEAK) bstr = "WEAK";
-                const char *tstr = "NOTYPE";
-                if (symbols[i].type == STT_FUNC) tstr = "FUNC";
-                else if (symbols[i].type == STT_OBJECT) tstr = "OBJECT";
-                else if (symbols[i].type == STT_SECTION) tstr = "SECTION";
-                else if (symbols[i].type == STT_FILE) tstr = "FILE";
-                printf("%s{\"name\":", i ? "," : "");
-                json_escape_and_print(symbols[i].name);
-                printf(",\"value\":%" PRIu64 ",\"size\":%" PRIu64
-                       ",\"binding\":\"%s\",\"type\":\"%s\",\"shndx\":%u}",
-                       symbols[i].value, symbols[i].size, bstr, tstr,
-                       symbols[i].shndx);
-            }
-            printf("]");
-            need_comma = 1;
-        }
-
-         /* ELF dynamic symbols (.dynsym). */
-         if (dyn_symbol_count > 0) {
-             if (need_comma) printf(",\"");
-             else printf("\"");
-             printf("ElfDynamicSymbols\":[");
-             for (size_t i = 0; i < dyn_symbol_count; ++i) {
-                 const char *bstr = "LOCAL";
-                 if (dyn_symbols[i].binding == STB_GLOBAL) bstr = "GLOBAL";
-                 else if (dyn_symbols[i].binding == STB_WEAK) bstr = "WEAK";
-                 const char *tstr = "NOTYPE";
-                 if (dyn_symbols[i].type == STT_FUNC) tstr = "FUNC";
-                 else if (dyn_symbols[i].type == STT_OBJECT) tstr = "OBJECT";
-                 else if (dyn_symbols[i].type == STT_SECTION) tstr = "SECTION";
-                 else if (dyn_symbols[i].type == STT_FILE) tstr = "FILE";
-                 printf("%s{\"name\":\"", i ? "," : "");
-                 json_escape_and_print(dyn_symbols[i].name);
-                 printf(",\"value\":%" PRIu64 ",\"size\":%" PRIu64
-                        ",\"binding\":\"%s\",\"type\":\"%s\",\"shndx\":%u}",
-                        dyn_symbols[i].value, dyn_symbols[i].size, bstr, tstr,
-                        dyn_symbols[i].shndx);
-             }
-             printf("]");
-             need_comma = 1;
-         }
+        /* ELF symbols (.symtab and .dynsym, always emitted as arrays). */
+        print_elf_symbol_array("ElfSymbols", symbols, symbol_count, &need_comma);
+        print_elf_symbol_array("ElfDynamicSymbols", dyn_symbols, dyn_symbol_count, &need_comma);
 
         /* Embedded files (v2.2.0). */
         if (embedded_count > 0) {
